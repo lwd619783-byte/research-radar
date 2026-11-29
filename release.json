@@ -1,21 +1,20 @@
 {
   "schemaVersion": 3,
   "sourceSHA": "551b2d79c55be3faf9b84f305de337341d3109cc",
-  "runId": "45980531095",
-  "fixedClock": "2026-11-27T18:19:08.047151+08:00",
+  "runId": "46319989267",
+  "fixedClock": "2026-11-30T06:55:25.707958+08:00",
   "priceDateRange": [
-    "2026-11-25",
     "2026-11-27"
   ],
-  "dataSHA256": "18526cd41df60cd1aaa663b4586cb0517bc2fdf5ba1f93694c452462c0dc9233",
+  "dataSHA256": "ca1b9b5695a803e2108a57623fef9bcd5b5c6067393ed12b01f9720a2f957da6",
   "blockers": [],
-  "historySHA256": "881f4daa01398b0177480eca3613b36ca88e436066eabe6e932a9868f24e56ac",
+  "historySHA256": "d63dbc5364d5d0ab607a3e5ecadf50f6444a70f55078dc325ae122d3450bcf33",
   "files": {
-    "index.html": "e4dff5afb499186518be5e5f6b91afdd635526669031a9ca401038d27265ecad",
-    "version.json": "144d314489e8f9625c2e3d9aa7dd5908abb7ba39b092167eb9883cafc0141888",
-    "robots.txt": "331ea9090db0c9f6f597bd9840fd5b171830f6e0b3ba1cb24dfa91f0c95aedc1"
+    "robots.txt": "331ea9090db0c9f6f597bd9840fd5b171830f6e0b3ba1cb24dfa91f0c95aedc1",
+    "index.html": "9acea323d5adf95726a6124e80170aac475885640d9fb42f0fe2e07b64d739b0",
+    "version.json": "3b715dec69c8da653a5eba079240d0358ab8fac83a4af69bc73942314f8527af"
   },
-  "researchSnapshotSHA256": "0df597f0b5b619ca95512552006f88a9070133ab50a4c7573f6314f7047853c5",
+  "researchSnapshotSHA256": "cb3f9d3c8aab60a585b69ba5cbdea405fee0b15ba7835a1dc7e0818c4f79169c",
   "notion": {
     "source": "notion",
     "requests": {
@@ -54,8 +53,8 @@
         "substituted": 0
       },
       "daily": {
-        "fetched": 50,
-        "used": 50,
+        "fetched": 51,
+        "used": 51,
         "excluded": 0,
         "quarantined": 0,
         "substituted": 0
@@ -74,11 +73,11 @@
   },
   "scheduleAdmission": {
     "kind": "external_schedule",
-    "slot": "weekday-1815",
-    "plannedAt": "2026-11-27T18:15:00+08:00",
+    "slot": "monday-0650",
+    "plannedAt": "2026-11-30T06:50:00+08:00",
     "schemaVersion": 1,
     "sourceSHA": "551b2d79c55be3faf9b84f305de337341d3109cc",
-    "runId": "45980531095",
-    "createdAt": "2026-11-27T18:15:19+08:00"
+    "runId": "46319989267",
+    "createdAt": "2026-11-30T06:50:21+08:00"
   }
 }
