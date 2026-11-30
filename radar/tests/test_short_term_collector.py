@@ -254,6 +254,7 @@ class ShortTermCollectorTests(unittest.TestCase):
         (receipt_file,) = receipts.rglob('*.json')
         receipt = json.loads(receipt_file.read_bytes())
         self.assertTrue(receipt['onTime'])
+        self.assertNotIn('lateBoardRetryStartedAt', receipt)
         self.assertEqual(receipt['boardRetryCoverage']['conceptRows'], len(recovered['concepts']))
         self.assertGreater(receipt['boardRetryCoverage']['conceptRows'], 0)
         self.assertEqual(receipt['coverage']['egoCoverage'], 'complete')
@@ -261,6 +262,76 @@ class ShortTermCollectorTests(unittest.TestCase):
         self.assertEqual(receipt['coverage']['jin10Coverage'], calendar)
         self.assertEqual(sum(receipt['coverage']['catalystSourceRows'].values()), len(snapshot['catalysts']))
         self.assertEqual(receipt['dataSHA256'], collector.data_digest(snapshot))
+
+    def test_missing_panel_rechecked_after_ego_without_moving_final_or_accepting_late_results(self):
+        from short_term_collector.ego_sentiment import collect_sentiment
+        skipped = collect_sentiment(self.day, skip=True)
+        for outcome in ('ready', 'timeout', 'late_result', 'ego_ran_past_cutoff'):
+            with self.subTest(outcome=outcome):
+                folder = self.path.parent / outcome
+                target = folder / 'history.json'
+                raw = copy.deepcopy(self.fixture['market'])
+                concepts = raw['concepts']
+                raw.update(concepts=[], warnings=['concept_boards_missing'])
+                when = datetime.combine(self.day, time(18, 15), collector.BJ)
+                fetches = []
+
+                def advance(clock):
+                    nonlocal when
+                    when = max(when, datetime.combine(self.day, clock, collector.BJ))
+
+                def board(day, panel, http, warnings):
+                    self.assertEqual((day, panel), (self.day, 'concepts'))
+                    fetches.append(when.time())
+                    return (concepts, []) if when.time() == time(20, 20) else ([], [])
+
+                def bounded(deadline, work):
+                    value = work()
+                    if deadline.time() == time(20, 27):
+                        advance(time(20, 20, 50) if outcome == 'ready' else time(20, 27))
+                        if outcome == 'timeout':
+                            return None
+                    return value
+
+                def ego(*args, **kwargs):
+                    self.assertEqual(when.time(), time(20, 15))
+                    if outcome == 'ego_ran_past_cutoff':
+                        advance(time(20, 27, 5))
+                    return skipped
+
+                with (patch.dict(collector.os.environ, {}, clear=True),
+                      patch.object(collector, 'now_bj', side_effect=lambda: when),
+                      patch.object(collector, 'gather_local', return_value=(raw, self.fixture['radar'])) as hard,
+                      patch.object(collector, 'wait_until', side_effect=lambda day, slot: advance(slot)) as waits,
+                      patch.object(collector, 'before_deadline', side_effect=bounded),
+                      patch('short_term_collector.market._load_board', side_effect=board),
+                      patch('short_term_collector.ego_sentiment.collect_sentiment', side_effect=ego),
+                      patch.object(collector, 'refresh_disclosures', return_value=True)):
+                    self.assertEqual(collector.main(['--evening', '--quiet', '--output', str(target),
+                                                     '--receipt-dir', str(folder / 'receipts')]), 0)
+                hard.assert_called_once()
+                attempted = outcome != 'ego_ran_past_cutoff'
+                late = [time(20, 20)] if attempted else []
+                self.assertEqual(fetches, [time(19, 25), *late])
+                self.assertEqual([call.args[1] for call in waits.call_args_list],
+                                 [time(19, 25), time(20, 15), *late, time(20, 28), time(20, 30)])
+                (file,) = (folder / 'receipts').rglob('*.json')
+                receipt = json.loads(file.read_bytes())
+                snapshot = json.loads(target.read_bytes())
+                ready = outcome == 'ready'
+                count = len(concepts) if ready else 0
+                self.assertEqual(receipt['boardRetryCoverage']['conceptRows'], 0)
+                self.assertEqual(receipt['coverage']['conceptRows'], count)
+                self.assertEqual(receipt['coverage']['industryRows'], len(raw['industries']))
+                if attempted:
+                    self.assertEqual(receipt['lateBoardRetryCoverage'], dict(returnedBeforeCutoff=ready,
+                                     industryRows=len(raw['industries']), conceptRows=count))
+                else:
+                    self.assertNotIn('lateBoardRetryStartedAt', receipt)
+                self.assertEqual(bool(snapshot['days'][0]['concepts']['up']), ready)
+                self.assertEqual('concept_boards_missing' in snapshot['meta']['coverageWarnings'], not ready)
+                self.assertEqual(snapshot['generatedAt'], self.clock.isoformat(timespec='seconds'))
+                self.assertTrue(receipt['onTime'])
 
     def test_missing_sw_anchor_fetches_one_directory_within_budget_for_reconciliation_only(self):
         from short_term_collector import market

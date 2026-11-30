@@ -6,6 +6,7 @@ import {approvedHotAuthor, discoverWorks, datedReview, extractComments, readPlat
 
 const date = '2026-11-24';
 const xhsWorks = ['/explore/1234567890abcdef','/explore/abcdef1234567890'];
+const xqWorks = ['/123456/789012','/345678/901234'];
 const platforms = {
   em: {seeds: ['https://guba.eastmoney.com/list,zssh000001.html']},
   xq: {seeds: ['https://xueqiu.com/S/SH000001']},
@@ -17,7 +18,7 @@ const platforms = {
 class FakePage {
   constructor({fail, challenge, clock, latency = () => 0, forumWork = null,
     delayedForum = false, delayedHot = false, delayedCommentPlatform = null, stalledLoad = false,
-    xhsReloadDelay = null}) {
+    xhsReloadDelay = null, fixedXueqiu = false}) {
     this.fail = fail;
     this.challenge = challenge;
     this.clock = clock;
@@ -31,6 +32,8 @@ class FakePage {
     this.hotReady = !delayedHot;
     this.xhsReloadDelay = xhsReloadDelay;
     this.xhsReloadReady = false;
+    this.fixedXueqiu = fixedXueqiu;
+    this.xueqiuDiscoveredAt = [];
     this.opened = [];
     this.address = 'about:blank';
     this.navigations = new Map();
@@ -68,6 +71,9 @@ class FakePage {
       if (args.platform === this.delayedCommentPlatform && !this.commentsReady) {
         return {status: 'ok', comments: []};
       }
+      if (args.platform === 'xq' && this.fixedXueqiu && !this.address.endsWith(xqWorks[1])) {
+        return {status:'ok',counts:{rows:2,dated:2,inWindow:0},comments:[]};
+      }
       return {status: 'ok', counts: {rows: 1, dated: 1, inWindow: 1},
         comments: [{text: '离线复盘评论 ' + args.track, track: args.track, date, time: '19:20'}]};
     }
@@ -79,13 +85,17 @@ class FakePage {
       }
       if (args.targetPath) return 0;
       if (args.platform === 'em' && this.forumWork) return this.forumReady ? [this.forumWork] : [];
-      if (args.platform === 'xq' && this.delayedCommentPlatform === 'xq') return ['/123456/789012'];
+      if (args.platform === 'xq' && this.fixedXueqiu) {
+        this.xueqiuDiscoveredAt.push(this.address);
+        return [xqWorks[0]+'/',xqWorks[1]];
+      }
+      if (args.platform === 'xq' && this.delayedCommentPlatform === 'xq') return [xqWorks[0]];
       if (args.platform === 'dy' && args.track === 'hot' && !this.hotReady) return [];
       return args.platform === 'dy' ? ['/video/123456'] : [xhsWorks[0]];
     }
     if (fn === datedReview) return this.xhsReloadDelay === null || !this.address.endsWith(xhsWorks[0]);
     if (fn === approvedHotAuthor) return args.authors.length > 0;
-    if ((this.forumWork || this.delayedCommentPlatform) && args === '[aria-label="展开评论"]') return false;
+    if ((this.forumWork || this.delayedCommentPlatform || this.fixedXueqiu) && args === '[aria-label="展开评论"]') return false;
     assert.fail('Unexpected evaluation in navigation replay');
   }
 
@@ -124,7 +134,7 @@ class FakePage {
       this.clock.value += 4500;
       this.hotReady = true;
     }
-    const delayedWork = this.delayedCommentPlatform === 'xq' ? '/123456/789012' : this.forumWork;
+    const delayedWork = this.delayedCommentPlatform === 'xq' ? xqWorks[0] : this.forumWork;
     if (this.delayedCommentPlatform && args === undefined && this.address.endsWith(delayedWork)) {
       assert.ok(opts.timeout >= 4500);
       this.clock.value += 4500;
@@ -134,7 +144,7 @@ class FakePage {
   }
 }
 
-async function replay(options) {
+async function replay(options, configuredPlatforms=platforms) {
   const clock = {value: Date.parse(date + 'T20:30:00+08:00')};
   const page = new FakePage({...options, clock});
   const task = {
@@ -149,7 +159,7 @@ async function replay(options) {
     globalThis.listTaskSpaces = async () => [];
     globalThis.taskSpace = async () => task;
     globalThis.fetch = async () => assert.fail('Offline navigation replay attempted a network request');
-    const result = await readPlatforms({date, platforms});
+    const result = await readPlatforms({date, platforms:configuredPlatforms});
     return {result, page, task};
   } finally {
     Date.now = originals.clock;
@@ -260,6 +270,20 @@ for (const platform of ['xq','em']) {
     assert.equal(result[platform].trackDetails.community.inWindow, 1);
   });
 }
+
+test('a fixed Xueqiu post does not seed a crawl or repeat in the stock timeline', async () => {
+  const fixed = 'https://xueqiu.com'+xqWorks[0];
+  const list = platforms.xq.seeds[0];
+  const {result,page} = await replay({fail:() => false,fixedXueqiu:true}, {
+    ...platforms,xq:{seeds:[fixed,list]},
+  });
+  assert.deepEqual(page.xueqiuDiscoveredAt,[list]);
+  assert.equal(page.navigations.get(fixed).length,1);
+  assert.ok(!page.navigations.has(fixed+'/'));
+  assert.ok(page.navigations.has(new URL(xqWorks[1],list).href));
+  assert.equal(result.xq.trackDetails.community.works,2);
+  assert.equal(result.xq.trackDetails.community.inWindow,1);
+});
 
 test('stock bar reply counts prioritize readable discussions without discarding unknown rows', () => {
   const counts = [null, '0', '3', '0', '2', '0', '0', '0', '1'];

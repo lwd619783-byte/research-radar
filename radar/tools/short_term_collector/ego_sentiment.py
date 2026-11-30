@@ -41,7 +41,8 @@ BULL = re.compile('看涨|看多|多头|偏强|走强|上涨|突破|放量回升
 BEAR = re.compile('看跌|看空|空头|偏弱|走弱|下跌|跌破|缩量回落|承接较弱|继续下行|不看好|承压')
 CJ = timezone(timedelta(hours=8))
 SIGNATURE = 'dated-comments-v4'
-METHOD_SUFFIXES = {'em': '-reply-priority', 'dy': '-recheck-work-link', 'xhs': '-recheck-work-link'}
+METHOD_SUFFIXES = {'em': '-reply-priority', 'xq': '-unique-discussions',
+                   'dy': '-recheck-work-link', 'xhs': '-recheck-work-link'}
 MARK = 'RESEARCH_RADAR_EGO_V4 '
 STATUS = {'ok', 'partial', 'empty', 'no_sample', 'timeout', 'login_required', 'captcha',
           'handoff', 'unavailable', 'skipped', 'error', 'user_control'}

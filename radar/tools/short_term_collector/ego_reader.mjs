@@ -358,6 +358,7 @@ async function readPlatform(task, page, platform, spec, date) {
   }
   for (const [track, urls] of Object.entries(requested)) {
     let matched = 0, worksRead = 0, failed = false, expired = false;
+    const xueqiuWorks = new Set();
     if (!urls.length) { trackStatus[track]='unconfigured'; continue; }
     deadline=Date.now()+(track === 'community' ? 36000 : 26000);
     detail=trackDetails[track]={stage:'configured', navigationRetries:0, links:0, works:0,
@@ -370,6 +371,19 @@ async function readPlatform(task, page, platform, spec, date) {
         // Give the next approved seed a chance before retrying a dead one.
         const finalSeed = seedIndex === seeds.length - 1;
         await go(seed, finalSeed, track === 'community' && finalSeed ? 20000 : 8500);
+        if (platform === 'xq') {
+          const path = new URL(await active.url()).pathname.replace(/\/$/, '');
+          if (/^\/\d+\/\d+$/.test(path)) {
+            // A configured discussion supplies its own comments only. Its
+            // recommendations and references do not form the stock timeline.
+            if (!xueqiuWorks.has(path)) {
+              xueqiuWorks.add(path);
+              detail.works++;
+              matched += await readWork(track,true);
+            }
+            continue;
+          }
+        }
         if (track === 'community') {
           const direct = await readWork(track);
           if (direct) { matched+=direct; continue; }
@@ -394,6 +408,8 @@ async function readPlatform(task, page, platform, spec, date) {
         const communityBase = track === 'community' ? await active.url() : null;
         for (const [index,path] of links.entries()) {
           if (worksRead>=LIMIT_PER_TRACK || Date.now()>=deadline) { truncated=true; break; }
+          const xueqiuPath = platform === 'xq' ? path.replace(/\/$/, '') : null;
+          if (xueqiuPath && xueqiuWorks.has(xueqiuPath)) continue;
           let preserve=false;
           try {
             if (communityBase) {
@@ -437,6 +453,7 @@ async function readPlatform(task, page, platform, spec, date) {
               {path,id},{timeout:budget(3200)});
             checkDestination(platform,await active.url());
             detail.works++;
+            if (xueqiuPath) xueqiuWorks.add(xueqiuPath);
             const found = await readWork(track,true);
             matched += found;
             if (found) worksRead++;

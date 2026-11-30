@@ -34,6 +34,8 @@ PREPARE_TIME = time(17, 30)
 BOARD_RETRY_TIME = time(19, 25)
 BOARD_RETRY_CUTOFF = time(20, 10)
 SENTIMENT_TIME = time(20, 15)
+LATE_BOARD_RETRY_TIME = time(20, 20)
+LATE_BOARD_RETRY_CUTOFF = time(20, 27)
 REFRESH_TIME = time(20, 28)
 FINAL_TIME = time(20, 30)
 
@@ -457,8 +459,8 @@ def run_session(args, day, offline, fixture, http, path, preview, receipt, phase
                 phase('hardRetryFinishedAt')
         if args.evening:
             board_cutoff = datetime.combine(day, BOARD_RETRY_CUTOFF, BJ)
+            from short_term_collector.market import retry_missing_boards
             if (not raw.get('industries') or not raw.get('concepts')) and now_bj() < board_cutoff:
-                from short_term_collector.market import retry_missing_boards
                 wait_until(day, BOARD_RETRY_TIME)
                 phase('boardRetryStartedAt')
                 recovered = before_deadline(board_cutoff, lambda source=raw: retry_missing_boards(day, source, http))
@@ -484,6 +486,18 @@ def run_session(args, day, offline, fixture, http, path, preview, receipt, phase
                 raw.setdefault('warnings', []).append('ego_unavailable')
             phase('egoFinishedAt')
         if args.evening:
+            late_cutoff = datetime.combine(day, LATE_BOARD_RETRY_CUTOFF, BJ)
+            if (not raw.get('industries') or not raw.get('concepts')) and now_bj() < late_cutoff:
+                wait_until(day, LATE_BOARD_RETRY_TIME)
+                phase('lateBoardRetryStartedAt')
+                recovered = before_deadline(late_cutoff, lambda source=raw: retry_missing_boards(day, source, http))
+                accepted = recovered is not None and now_bj() < late_cutoff
+                if accepted:
+                    raw = recovered
+                receipt['lateBoardRetryCoverage'] = {'returnedBeforeCutoff': accepted,
+                                                     'industryRows': len(raw.get('industries') or []),
+                                                     'conceptRows': len(raw.get('concepts') or [])}
+                phase('lateBoardRetryFinishedAt')
             wait_until(day, REFRESH_TIME)
             phase('announcementCheckStartedAt')
             if refresh_before_final(day, raw, http):
