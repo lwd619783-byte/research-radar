@@ -2,14 +2,14 @@
   "schemaVersion": 1,
   "state": "current",
   "sourceSHA": "551b2d79c55be3faf9b84f305de337341d3109cc",
-  "runId": "46319989267",
-  "dataSHA256": "ca1b9b5695a803e2108a57623fef9bcd5b5c6067393ed12b01f9720a2f957da6",
-  "generatedAt": "2026-11-30T06:55+08:00",
-  "runUrl": "https://github.com/lwd619783-byte/research-radar/actions/runs/46319989267",
+  "runId": "46330789286",
+  "dataSHA256": "0f89d311b030fa29b0a4fb01c6d1d10c6594e6a0212b8b5fa7deeb7c44d2bb08",
+  "generatedAt": "2026-11-30T08:49+08:00",
+  "runUrl": "https://github.com/lwd619783-byte/research-radar/actions/runs/46330789286",
   "workflowUrl": "https://github.com/lwd619783-byte/research-radar/actions/workflows/radar-production.yml",
   "changes": {
     "mode": "previous_day",
-    "generatedAt": "2026-11-30T06:55+08:00",
+    "generatedAt": "2026-11-30T08:49+08:00",
     "baselineAt": "2026-11-27T18:19+08:00",
     "reports": [],
     "calendar": [],
@@ -35,12 +35,6 @@
       {
         "kind": "company",
         "symbol": "002371.SZ",
-        "metric": "marketCapUSD",
-        "status": "complete"
-      },
-      {
-        "kind": "company",
-        "symbol": "000660.KS",
         "metric": "marketCapUSD",
         "status": "complete"
       },
@@ -89,12 +83,6 @@
       {
         "kind": "company",
         "symbol": "1888.HK",
-        "metric": "marketCapUSD",
-        "status": "complete"
-      },
-      {
-        "kind": "company",
-        "symbol": "3110.T",
         "metric": "marketCapUSD",
         "status": "complete"
       },
@@ -380,7 +368,7 @@
       "15 10 * * 1-5",
       "50 22 * * 0"
     ],
-    "nextRunAt": "2026-11-30T08:45:00+08:00",
+    "nextRunAt": "2026-11-30T12:15:00+08:00",
     "lateAfterMinutes": 60
   }
 }
