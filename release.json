@@ -1,21 +1,21 @@
 {
   "schemaVersion": 3,
   "sourceSHA": "551b2d79c55be3faf9b84f305de337341d3109cc",
-  "runId": "46398261336",
-  "fixedClock": "2026-11-30T18:19:23.655250+08:00",
+  "runId": "46547783693",
+  "fixedClock": "2026-12-01T08:51:22.945756+08:00",
   "priceDateRange": [
-    "2026-11-27",
-    "2026-11-30"
+    "2026-11-30",
+    "2026-12-01"
   ],
-  "dataSHA256": "fa7237a58b2f619b327ee58e71ac4271796f4070c839e2a3c06676ee52f467cb",
+  "dataSHA256": "1ab4a623a4baa4d0b44e97fbc07835455a86eb2a4d762401cd211882ee800b70",
   "blockers": [],
-  "historySHA256": "5ffbe6b1495814b73343f1c1acd54064671f9f7a55a0422ab6cb6b568de44ba5",
+  "historySHA256": "9dc99e23a92cb94ff48cc5eb8108cb106152abbc16c18d6cb99d2c8d6814338b",
   "files": {
-    "version.json": "bf0fc826e5f1544ef30afec2da993adfdc541618fb00315852d408070a262da7",
-    "index.html": "e46413287705424c4a2c6b971c1873fc5d2f83a22181e9e765ac0345a30c1352",
+    "version.json": "5136e3033e9514ab363dbc7aa2c86d2f3c69837abe47645bcd7906ed1c3a5311",
+    "index.html": "701a145c76ec9cf98a1e6aebfa530ddf3f9f2c073a3522b58a8c1e2cf932fa9d",
     "robots.txt": "331ea9090db0c9f6f597bd9840fd5b171830f6e0b3ba1cb24dfa91f0c95aedc1"
   },
-  "researchSnapshotSHA256": "c03f5eb37fcc62234d1d6387cf115b8d39b6a1586c048ffa9be03729ae44ba9d",
+  "researchSnapshotSHA256": "601f8a8ed15e9c59b14bf0adf458f98180a40c1b8d728338dae799c434865164",
   "notion": {
     "source": "notion",
     "requests": {
@@ -69,16 +69,16 @@
       }
     },
     "fallbackTables": [],
-    "warningCount": 1,
+    "warningCount": 0,
     "quarantinedCount": 0
   },
   "scheduleAdmission": {
     "kind": "external_schedule",
-    "slot": "weekday-1815",
-    "plannedAt": "2026-11-30T18:15:00+08:00",
+    "slot": "weekday-0845",
+    "plannedAt": "2026-12-01T08:45:00+08:00",
     "schemaVersion": 1,
     "sourceSHA": "551b2d79c55be3faf9b84f305de337341d3109cc",
-    "runId": "46398261336",
-    "createdAt": "2026-11-30T18:15:20+08:00"
+    "runId": "46547783693",
+    "createdAt": "2026-12-01T08:45:19+08:00"
   }
 }
