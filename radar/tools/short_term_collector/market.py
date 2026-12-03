@@ -1165,8 +1165,10 @@ def collect_market(day, radar, http):
                 r['amount'] > 0 and (sym in universe or not complete or sym in core)]
         # The amount and breadth concern the three-exchange universe only.
         breadth = {}
+        traded_market_rows = None
         if complete:
             traded = [r for r in rows if r['code'] in universe]
+            traded_market_rows = len(traded)
             breadth.update(up=sum(r['pct'] > 0 for r in traded), flat=sum(r['pct'] == 0 for r in traded),
                            down=sum(r['pct'] < 0 for r in traded), turnoverCny=sum(r['amount'] for r in traded))
         enrich_candidates(rows if complete else [r for r in rows if r['code'] in core], core, day,
@@ -1209,10 +1211,17 @@ def collect_market(day, radar, http):
     previous = attempt('prior_limit_pool_missing', lambda:limit_pool(http,'getTopicZTPool',prior))
     broken = attempt('broken_pool_missing', lambda:limit_pool(http,'getTopicZBPool',day))
     down = attempt('limit_down_pool_missing', lambda:limit_pool(http,'getTopicDTPool',day))
+    pools = dict(closed=len(pool) if pool is not None else None,
+                 broken=len(broken) if broken is not None else None, intersection=None)
     if pool is not None:
         breadth['limitUp'] = len(pool)
-        if broken is not None and (len(broken) + len(pool)) > 0:
-            breadth['brokenRate'] = len(broken) / (len(pool) + len(broken))
+        if broken is not None:
+            overlap = {row['code'] for row in pool} & {row['code'] for row in broken}
+            pools['intersection'] = len(overlap)
+            if overlap:
+                warnings.add('limit_pool_overlap')
+            elif len(broken) + len(pool) > 0:
+                breadth['brokenRate'] = len(broken) / (len(pool) + len(broken))
     if down is not None:
         breadth['limitDown'] = len(down)
     if previous and all(r['code'] in quotes for r in previous):
@@ -1227,7 +1236,8 @@ def collect_market(day, radar, http):
                              date=prior.isoformat()) for r in comparison]
             warnings.discard('prior_limit_pool_missing')
     return dict(date=day.isoformat(), stocks=rows, industries=industries, concepts=concepts, breadth=breadth,
-                intraday=intraday, limitPool=pool, previousLimitPool=previous,
+                intraday=intraday, limitPool=pool, previousLimitPool=previous, limitPoolCoverage=pools,
+                tradedMarketRows=traded_market_rows,
                 marketComplete=complete, universeComplete=complete, coreExpected=len(core),
                 coreQuotes=len(core & quotes.keys()),
                 closeConfirmed=bool(rows or industries or concepts or any(p['time']=='15:00' for p in intraday)),

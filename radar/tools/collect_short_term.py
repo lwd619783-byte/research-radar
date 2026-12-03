@@ -408,9 +408,11 @@ def observe(raw, result=None):
         'asOf': row.get('date'), 'sessions': len(result['days']) if result else 0,
         'marketComplete': bool(result and result['meta'].get('observations', {}).get('marketComplete') == 1
                                and not result['meta']['isStale']),
-        'stockRows': len(raw.get('stocks') or []), 'coreExpected': raw.get('coreExpected'), 'coreQuotes': raw.get('coreQuotes'),
+        'stockRows': len(raw.get('stocks') or []), 'tradedMarketRows': raw.get('tradedMarketRows'),
+        'coreExpected': raw.get('coreExpected'), 'coreQuotes': raw.get('coreQuotes'),
         'industryRows': len(raw.get('industries') or []), 'conceptRows': len(raw.get('concepts') or []),
         'limitUpRows': len(raw['limitPool']) if isinstance(raw.get('limitPool'), list) else None,
+        'limitPoolCoverage': raw.get('limitPoolCoverage'),
         'timelinePoints': sorted({p['time'] for p in raw.get('intraday', [])}),
         'dragonTigerRows': len(raw.get('dragonTiger', {}).get('items') or []),
         'riskRows': len(raw.get('mines') or []), 'catalystRows': len(events),

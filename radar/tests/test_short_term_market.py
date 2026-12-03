@@ -118,10 +118,24 @@ class MarketTests(unittest.TestCase):
         self.assertTrue(raw['marketComplete'])
         off = [r for r in raw['stocks'] if not r['inMarketUniverse']]
         self.assertEqual(len(off),2)
+        self.assertEqual((len(raw['stocks']),raw['tradedMarketRows']),(5,3))
         self.assertTrue(all(r['spark'] for r in off))
         view = analytics.build_day(DAY, raw, radar, None)
         self.assertEqual(len(view['stocks']['market']['up']),3)
         self.assertEqual(len(view['stocks']['radar']['up']),2)
+
+    def test_dated_quote_with_zero_turnover_is_covered_but_not_traded(self):
+        http = MarketHTTP()
+        read = http.get_text
+        def no_turnover(url, **kwargs):
+            text = read(url, **kwargs)
+            quiet = quote('sh600000',pct='0',amount='0').replace('10.20','10.00')
+            return text.replace(quote('sh600000'),quiet)
+        with patch.object(http,'get_text',side_effect=no_turnover), patch.object(market,'open_tdx',return_value=Tdx()):
+            raw = market.collect_market(DAY,{},http)
+        self.assertTrue(raw['marketComplete'])
+        self.assertEqual(raw['tradedMarketRows'],2)
+        self.assertEqual(raw['breadth']['turnoverCny'],2_400_000_000)
 
     def test_sina_recovery_uses_yuan_dates_and_prior_close(self):
         cells = ['0'] * 33
@@ -432,6 +446,30 @@ class MarketTests(unittest.TestCase):
             self.assertEqual(market.quote_rows(quote('sz000001',stamp),ids,DAY),{})
         self.assertEqual(market.quote_rows(quote('sh000001'),ids,DAY),{})
 
+    def test_limit_pool_counts_require_disjoint_dated_members_for_broken_rate(self):
+        # The closed pool in MarketHTTP contains 000001.SZ.
+        for broken_code, overlap, rate in [('600000',0,.5),('000001',1,None),(None,None,None)]:
+            with self.subTest(broken_code=broken_code):
+                http = MarketHTTP()
+                original = http.get_json
+                def get_json(url,params):
+                    if not url.endswith('getTopicZBPool'):
+                        return original(url,params)
+                    if broken_code is None:
+                        raise TimeoutError()
+                    pool = [{'c':broken_code,'n':'炸板样本','zdp':2}]
+                    return {'data':{'qdate':params['date'],'tc':len(pool),'pool':pool}}
+                with patch.object(http,'get_json',side_effect=get_json), patch.object(market,'open_tdx',return_value=Tdx()):
+                    raw = market.collect_market(DAY,{},http)
+                expected = {'closed':1,'broken':1 if broken_code else None,'intersection':overlap}
+                self.assertEqual(raw['limitPoolCoverage'],expected)
+                self.assertEqual(raw['breadth']['limitUp'],1)
+                if rate is None:
+                    self.assertNotIn('brokenRate',raw['breadth'])
+                else:
+                    self.assertEqual(raw['breadth']['brokenRate'],rate)
+                self.assertEqual('limit_pool_overlap' in raw['warnings'],overlap==1)
+
     def test_all_inventory_pages_or_no_sector_ranking(self):
         http = MarketHTTP()
         rows = market.clist(http,'board','f12')
@@ -448,6 +486,7 @@ class MarketTests(unittest.TestCase):
         self.assertEqual(raw['breadth']['turnoverCny'],3_600_000_000)
         self.assertEqual(raw['breadth']['up'],3)
         self.assertEqual(raw['breadth']['brokenRate'],0)
+        self.assertEqual(raw['limitPoolCoverage'],{'closed':1,'broken':0,'intersection':0})
         self.assertEqual(raw['breadth']['yesterdayPremium'],.02)
         self.assertEqual(raw['previousLimitPool'][0]['height'],2)
         top = raw['concepts'][-1]
@@ -713,6 +752,7 @@ class MarketTests(unittest.TestCase):
             raw = market.collect_market(DAY,{'companies':[{'sym':'000001.SZ','mkt':'A股'}]},http)
         self.assertFalse(raw['marketComplete'])
         self.assertTrue(raw['closeConfirmed'])
+        self.assertIsNone(raw['tradedMarketRows'])
         self.assertNotIn('up',raw['breadth'])
         self.assertNotIn('turnoverCny',raw['breadth'])
         self.assertIn('market_coverage_partial',raw['warnings'])
@@ -809,6 +849,7 @@ class MarketTests(unittest.TestCase):
             result = market.collect_market(DAY,{},http)
         self.assertTrue(result['marketComplete'])
         self.assertEqual(result['breadth']['up'],2)
+        self.assertEqual(result['tradedMarketRows'],2)
         self.assertEqual(result['breadth']['turnoverCny'],2_400_000_000)
         self.assertNotIn('920001.BJ',[r['code'] for r in result['stocks']])
         for k,v in [('SUSPEND_START_TIME', '2026-11-24 13:00:00'),
@@ -840,5 +881,7 @@ class MarketTests(unittest.TestCase):
         self.assertFalse(raw['closeConfirmed'])
         self.assertFalse(raw['marketComplete'])
         self.assertEqual(raw['breadth'],{})
+        self.assertIsNone(raw.get('tradedMarketRows'))
+        self.assertEqual(raw['limitPoolCoverage'],{'closed':None,'broken':None,'intersection':None})
         self.assertIsNone(raw['limitPool'])
         self.assertIsNone(raw['previousLimitPool'])
