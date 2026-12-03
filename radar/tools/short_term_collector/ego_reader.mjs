@@ -261,6 +261,8 @@ export function discoverWorks({platform, track, readyOnly = false, targetPath = 
   };
   const financial = /A\s*股|复盘|收评|收盘|大盘|指数|龙虎榜|涨停|股市|板块|题材|连板|盘后|情绪周期/iu;
   const found = new Map();
+  const creatorPath = platform === 'xhs' && track === 'kol' ? location.pathname.replace(/\/$/,'') : '';
+  const xhsCreator = /^\/user\/profile\/[a-f\d]{24}$/i.test(creatorPath);
   const xueqiuTimeline = platform === 'xq' && track === 'community' && date;
   function publishedToday(anchor, path) {
     const card = anchor.closest('.timeline__item');
@@ -299,8 +301,10 @@ export function discoverWorks({platform, track, readyOnly = false, targetPath = 
     if (targetPath && url.pathname !== targetPath) continue;
     const sameXueqiu = platform === 'xq' && ['xueqiu.com','www.xueqiu.com'].includes(location.hostname)
       && ['xueqiu.com','www.xueqiu.com'].includes(url.hostname);
+    const xhsProfileNote = xhsCreator && url.pathname.startsWith(creatorPath+'/') &&
+      /^[a-f\d]{24}\/?$/i.test(url.pathname.slice(creatorPath.length+1));
     if (url.protocol !== 'https:' || url.username || url.password || url.port ||
-        (!sameXueqiu && url.origin !== location.origin) || !pattern.test(url.pathname)) continue;
+        (!sameXueqiu && url.origin !== location.origin) || (!pattern.test(url.pathname) && !xhsProfileNote)) continue;
     let likes = null;
     let replies = null;
     if (containers[platform]) {

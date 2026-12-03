@@ -332,6 +332,35 @@ def replay_html():
             <a href="http://xueqiu.com/456/789">无 HTTPS</a>'''))
         page.goto(url)
         assert page.evaluate('(' + discovery + ')', dict(platform='xq',track='community')) == ['/123/456']
+        creator = '/user/profile/' + 'a' * 24
+        nested_note = creator + '/' + 'b' * 24
+        foreign_note = '/user/profile/' + 'c' * 24 + '/' + 'd' * 24
+        other_topic = creator + '/' + 'e' * 24
+        canonical_note = '/explore/' + 'f' * 24
+        xhs_profile = 'https://www.xiaohongshu.com' + creator
+        page.route(xhs_profile, lambda route: route.fulfill(content_type='text/html; charset=utf-8', body=f'''
+            <main class="search-page">
+              <div id="userPostedFeeds" class="feeds-container">
+                <section class="note-item"><a href="{nested_note}/extra">A股复盘</a></section>
+                <section class="note-item"><a href="https://example.test{nested_note}">A股复盘</a></section>
+                <section class="note-item"><a href="{nested_note}?xsec_token=fixture-only&amp;xsec_source=pc_user">
+                  今日A股收盘复盘
+                </a></section>
+                <section class="note-item"><a href="{foreign_note}">另一作者的大盘复盘</a></section>
+                <section class="note-item"><a href="{other_topic}">春季家常菜做法</a></section>
+                <section class="note-item"><a href="{creator}">复盘作者主页</a></section>
+              </div>
+              <section class="note-item"><a href="{canonical_note}">收盘复盘笔记</a></section>
+            </main>'''))
+        page.goto(xhs_profile)
+        xhs_kol = dict(platform='xhs', track='kol')
+        xhs_hot = dict(platform='xhs', track='hot')
+        assert page.evaluate('(' + discovery + ')', xhs_kol) == [nested_note]
+        assert page.evaluate('(' + discovery + ')', xhs_hot) == [canonical_note]
+        assert page.evaluate('(' + discovery + ')', dict(xhs_kol,targetPath=nested_note)) == 2
+        assert page.evaluate('(' + discovery + ')', dict(xhs_hot,targetPath=nested_note)) == -1
+        for invalid_path in (foreign_note, other_topic, creator, nested_note+'?xsec_token=fixture-only'):
+            assert page.evaluate('(' + discovery + ')', dict(xhs_kol,targetPath=invalid_path)) == -1
         media_url = 'https://www.douyin.com/video/42'
         page.route(media_url, lambda route: route.fulfill(content_type='text/html', body='''
             <div data-e2e="video-author-name"><a href="/user/ACTUAL">作品作者</a></div>

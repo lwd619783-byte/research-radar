@@ -42,7 +42,7 @@ BEAR = re.compile('看跌|看空|空头|偏弱|走弱|下跌|跌破|缩量回落
 CJ = timezone(timedelta(hours=8))
 SIGNATURE = 'dated-comments-v4'
 METHOD_SUFFIXES = {'em': '-reply-priority', 'xq': '-dated-discussion-priority', 'ths': '-dated-mobile-replies',
-                   'dy': '-verified-work-publication', 'xhs': '-verified-work-publication'}
+                   'dy': '-verified-work-publication', 'xhs': '-verified-profile-notes'}
 MARK = 'RESEARCH_RADAR_EGO_V4 '
 STATUS = {'ok', 'partial', 'empty', 'no_sample', 'timeout', 'login_required', 'captcha',
           'handoff', 'unavailable', 'skipped', 'error', 'user_control'}
