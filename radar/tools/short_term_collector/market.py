@@ -20,6 +20,7 @@ BEIJING = 'm:0 t:81 s:2048'
 TARGET_TIMES = {'09:25', '10:30', '13:30', '15:00'}
 BOARD_CLOSE_TIMES = TARGET_TIMES - {'09:25'}
 EM_BOARD_MINUTE_METHOD = ('eastmoney_trends2', 'eastmoney_previous_close', '1m')
+EM_BOARD_5M_METHOD = ('eastmoney_kline', 'eastmoney_unadjusted_daily_previous_close', '5m')
 RECOVERY_BATCH_SIZE = 40
 RECOVERY_MAX_BATCHES = 24
 RECOVERY_SECONDS = 150
@@ -358,7 +359,7 @@ def board_candles(http, code, day, frequency):
                         end=day.strftime('%Y%m%d'), lmt=100 if frequency != 101 else 6,
                         fields1='f1,f2,f3,f4,f5,f6', fields2='f51,f52,f53,f54,f55,f56,f57,f58,f59'))
     data = obj['data']
-    if data.get('code') != code:
+    if data.get('code') != code or str(data.get('market', 90)) != '90':
         raise ValueError('board_identity')
     bars = {}
     for line in data['klines']:
@@ -555,6 +556,23 @@ def _checked_board_minutes(row, points):
     return points
 
 
+def _board_five_minute_points(http, row, day, prior):
+    close = row['price']
+    if abs(100 * (close / prior - 1 - row['pct'])) > .02:
+        raise ValueError('board_daily_return_mismatch')
+    bars = board_history(http, row['code'], day, 5)
+    source, basis, interval = EM_BOARD_5M_METHOD
+    points = timed_points(bars, row['name'], day, prior, row['code'],
+                          source=source, basis=basis, interval=interval)
+    if len({p['time'] for p in points}) != len(points):
+        raise ValueError('board_duplicate_target_bar')
+    closing_bars = [price for stamp, price in bars if re.fullmatch(
+        re.escape(day.isoformat()) + r'[ T]15:00(?::00(?:\.0+)?)?', stamp)]
+    if closing_bars != [close]:
+        raise ValueError('board_minute_close_mismatch')
+    return points
+
+
 def em_board_details(http, rows, day, attempt, *, recovery=False):
     """Enrich only the ranking frontiers, using exactly the same Eastmoney BK identity."""
     if not rows:
@@ -614,13 +632,15 @@ def em_board_details(http, rows, day, attempt, *, recovery=False):
         if code in extremes:
             pts = attempt('board_auction_or_minutes_missing', lambda:_checked_board_minutes(row,
                 em_session_points(http, '90.'+code, row['name'], day, board=True)), [])
-            if prior and not BOARD_CLOSE_TIMES <= {p['time'] for p in pts}:
-                def five_minute_bars():
-                    bars = board_history(http, code, day, 5)
-                    return _checked_board_minutes(row,timed_points(bars,row['name'],day,prior,code,
-                        source='eastmoney_kline', basis='eastmoney_unadjusted_daily_previous_close', interval='5m'))
-                seen = {p['time'] for p in pts}
-                pts.extend(p for p in attempt('board_intraday_missing',five_minute_bars,[]) if p['time'] not in seen)
+            if prior:
+                five_minute = attempt('board_intraday_missing',
+                                      lambda: _board_five_minute_points(http, row, day, prior), [])
+                observed = {p['time']: p['pct'] for p in pts}
+                if all(observed.get(p['time'], p['pct']) == p['pct'] for p in five_minute):
+                    if {p['time'] for p in five_minute} == BOARD_CLOSE_TIMES:
+                        pts = [p for p in pts if p['time'] == '09:25'] + five_minute
+                    else:
+                        pts.extend(p for p in five_minute if p['time'] not in observed)
             segments.extend(pts)
         if row.get('netFlow') is None and flow_errors < 2:
             flow = attempt('board_flow_missing', lambda:board_net_flow(http,code,day))

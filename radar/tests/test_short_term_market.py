@@ -233,6 +233,8 @@ class MarketTests(unittest.TestCase):
             code = params['secid'][3:]
             close = closes[code]
             if url == market.KLINE:
+                if params['klt'] == 5:
+                    return {'data':dict(code=code, klines=[])}
                 self.assertEqual(params['klt'],101)
                 bars = [f'{d},100,{v},102,98,10,6060,2,{v-100}' for d,v in
                         zip(dates,[98,98.5,99,99.5,100,close])]
@@ -277,6 +279,62 @@ class MarketTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     market.board_net_flow(http,'BK0001',DAY)
 
+    def test_board_prefers_a_complete_matching_five_minute_series_and_keeps_auction(self):
+        code = 'BK0001'
+        clocks = ('10:30', '13:30', '15:00')
+        closes = (100.50, 101.25, 102.00)
+
+        def bar(clock, close, day=DAY):
+            return f'{day} {clock},100,{close},103,97,50,5000,2,0'
+
+        complete = [bar(clock, close) for clock, close in zip(clocks, closes)]
+        cases = [
+            ('matched', complete, {}, closes, 100),
+            ('wrong market', complete, {'market':0}, closes, 100),
+            ('wrong code', complete, {'code':'BK0002'}, closes, 100),
+            ('wrong session', [bar(c, p, PREVIOUS) for c, p in zip(clocks, closes)], {}, closes, 100),
+            ('missing afternoon', [complete[0], complete[2]], {}, closes, 100),
+            ('duplicate normalized time', [*complete, bar('10:30:00', closes[0])], {}, closes, 100),
+            # Both minute feeds agree within the directory's rounded daily return, but miss the daily close.
+            ('different daily close', [*complete[:2], bar('15:00', 102.01)], {}, (100.50, 101.25, 102.01), 100),
+            ('different overlapping price', [bar('10:30', 100.5001), *complete[1:]], {}, closes, 100),
+            ('different previous close', complete, {}, closes, 100.0001),
+        ]
+        for label, candles, identity, trend_closes, trend_prior in cases:
+            with self.subTest(case=label):
+                trends = board_trends(code, trend_closes)
+                trends['data']['preClose'] = trend_prior
+                trends['data']['trends'].insert(0, bar('09:25', 100.25))
+                def read(url, params):
+                    if url.endswith('/trends2/get'):
+                        return trends
+                    if url != market.KLINE:
+                        raise AssertionError(url)
+                    if params['klt'] == 101:
+                        return {'data':dict(code=code, market=90, klines=[
+                            f'{PREVIOUS},100,100,100,100,50,5000,0,0',
+                            f'{DAY},100,102,103,97,50,5000,2,2'])}
+                    return {'data':{'code':code, 'market':90, 'klines':candles, **identity}}
+
+                http = MarketHTTP()
+                row = dict(code=code, name='样本板块', date=str(DAY), pct=.02, netFlow=0)
+                with patch.object(http, 'get_json', side_effect=read) as calls:
+                    _, points = market.em_board_details(http, [row], DAY, market._record_failures(set()))
+                kline_requests = [c.kwargs['params'] for c in calls.call_args_list if c.args[0] == market.KLINE]
+                self.assertCountEqual([(p['klt'], p['fqt'], p['secid']) for p in kline_requests],
+                                      [(101, 0, '90.'+code), (5, 0, '90.'+code)])
+                expected = [dict(date=str(DAY), time='09:25', code=code, name=row['name'],
+                                 pct=100.25/trend_prior-1, source='eastmoney_trends2',
+                                 basis='eastmoney_previous_close', interval='opening_auction', auctionConfirmed=True)]
+                if label == 'matched':
+                    method = dict(source='eastmoney_kline', basis='eastmoney_unadjusted_daily_previous_close',
+                                  interval='5m')
+                else:
+                    method = dict(source='eastmoney_trends2', basis='eastmoney_previous_close', interval='1m')
+                expected.extend(dict(date=str(DAY), time=c, code=code, name=row['name'], pct=p/trend_prior-1, **method)
+                                for c, p in zip(clocks, trend_closes))
+                self.assertCountEqual(points, expected)
+
     def test_details_follow_the_displayed_codes_at_tied_rank_cutoffs(self):
         codes = {f'BK{i:04d}':pct for lo,hi,pct in ((1,8,-.03),(8,15,.02),(15,16,0)) for i in range(lo,hi)}
         rows = [dict(date=str(DAY),code=code,name=code,pct=pct) for code,pct in reversed(list(codes.items()))]
@@ -285,6 +343,9 @@ class MarketTests(unittest.TestCase):
             days.insert(0,market.prior_session(days[0]))
 
         def candles(http,code,day,frequency):
+            if frequency == 5:
+                return {f'{day} {clock}':(100*(1+codes[code]),10_000,None)
+                        for clock in ('10:30','13:30','15:00')}
             return {str(d):(100 if d != day else 100*(1+codes[code]),10_000,100*codes[code]) for d in days}
 
         def timeline(http,secid,name,day,*,board):
@@ -296,7 +357,9 @@ class MarketTests(unittest.TestCase):
               patch.object(market,'board_net_flow',return_value=500) as flow):
             result,points = market.em_board_details(MarketHTTP(),rows,DAY,lambda _,read,default=None:read())
         expected = {'BK0001','BK0002','BK0003','BK0004','BK0005','BK0008','BK0009','BK0010','BK0011','BK0012'}
-        self.assertEqual({call.args[1] for call in daily.call_args_list},expected)
+        self.assertEqual({call.args[1] for call in daily.call_args_list if call.args[3] == 101},expected)
+        self.assertCountEqual([call.args[1] for call in daily.call_args_list if call.args[3] == 5],
+                              ['BK0008','BK0001'])
         self.assertEqual({call.args[1] for call in flow.call_args_list},expected)
         self.assertEqual([call.args[1] for call in minutes.call_args_list],['90.BK0008','90.BK0001'])
         self.assertEqual({point['code'] for point in points},{'BK0008','BK0001'})
