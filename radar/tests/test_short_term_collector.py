@@ -415,7 +415,9 @@ class ShortTermCollectorTests(unittest.TestCase):
         when = datetime.combine(self.day, time(19, 39, 30), collector.BJ)
         raw = {'date': str(self.day), 'closeConfirmed': False, 'stocks': []}
         receipts = self.path.parent / 'receipts'
-        with (patch.object(collector.sleeper, 'sleep') as pause,
+        with (patch.dict(collector.os.environ, {'CI': 'false', 'GITHUB_ACTIONS': 'false'}),
+              patch('socket.socket', side_effect=AssertionError('offline hard retry opened a socket')),
+              patch.object(collector.sleeper, 'sleep') as pause,
               patch.object(collector, 'now_bj', side_effect=lambda: when + timedelta(seconds=60 * pause.call_count)),
               patch.object(collector, 'wait_until'),
               patch.object(collector, 'gather_local', return_value=(raw, {})) as gather,
