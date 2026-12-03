@@ -13,6 +13,7 @@ const COMMENT_COUNTS = ['rows','dated','inWindow','missingTimestamp','beforeSess
 const THS_FEED = 'https://t.10jqka.com.cn/m/guba/1A0001/';
 const THS_ARTICLE = 'https://mp.10jqka.com.cn/lgt/article_detail/index.html';
 const THS_TITLES = '.common_post .title.title__normal';
+const DY_COMMENT_BUTTONS = '[data-e2e="video-player-comment"],[data-e2e="feed-comment-icon"]';
 
 function safeUrl(platform, address) {
   try {
@@ -27,7 +28,7 @@ function safeUrl(platform, address) {
 
 // This complete function is evaluated inside the visible web page. The same
 // export can be run on saved HTML without Ego, credentials or network access.
-export function extractComments({platform, date, now = Date.now(), track = 'community'}) {
+export function extractComments({platform, date, now = Date.now(), track = 'community', gateOnly = false}) {
   const profiles = {
     em: ['.reply_item,.reply-item,.replyListItem', '.reply_text,.reply-content,.reply_content,.shortntxt,.reply_title_span',
       'time,.reply_time,.reply-time,.publish_time,.pubtime', '.reply_like,.like_count,.likemodule'],
@@ -53,6 +54,7 @@ export function extractComments({platform, date, now = Date.now(), track = 'comm
   const gate = /验证码|安全验证|人机验证|滑块验证|完成验证后|请验证身份/.test(challenge) ? 'captcha_required' :
     /扫码登录|登录后查看|登录后继续|手机号登录|登录后可查看|请先登录/.test(challenge) ? 'login_required' : null;
   if (gate) return {status:gate, comments:[]};
+  if (gateOnly) return {status:'empty',comments:[]};
   if (!profiles[platform]) return {status:'unavailable', comments:[]};
   const [rowSelector, bodySelector, timeSelector, likesSelector] = profiles[platform];
   const observed = typeof now === 'number' ? now : Date.parse(now);
@@ -96,6 +98,11 @@ export function extractComments({platform, date, now = Date.now(), track = 'comm
     beforeWindow:0, afterWindow:0, overlapsWindow:0};
   for (const row of document.querySelectorAll(rowSelector)) {
     if (!visible(row)) continue;
+    const slide = platform === 'dy' ? row.closest('.slider-video') : null;
+    if (slide) {
+      const rect = slide.getBoundingClientRect();
+      if (rect.top > innerHeight/2 || rect.bottom <= innerHeight/2 || rect.left > innerWidth/2 || rect.right <= innerWidth/2) continue;
+    }
     counts.rows++;
     const own = selector => Array.from(row.querySelectorAll(selector)).find(
       el => visible(el) && el.closest(rowSelector) === row);
@@ -148,7 +155,16 @@ export function datedReview({platform,date,now,readyOnly=false}) {
     '#noteContainer #detail-title,#noteContainer .note-content .desc,.note-detail-mask .note-content';
   const dates = platform === 'dy' ? '[data-e2e="video-publish-time"],[data-e2e="video-create-time"],.video-info-detail .time,.video-info-detail time' :
     '#noteContainer .note-content .date,.note-detail-mask .note-content .date,#noteContainer .note-content time,.note-detail-mask .note-content time';
-  const shown = s => Array.from(document.querySelectorAll(s)).filter(e => e.getClientRects().length &&
+  // Douyin renders neighboring videos outside the viewport, including their metadata.
+  const slides = platform === 'dy' ? [...document.querySelectorAll('.slider-video')] : [];
+  const active = slides.filter(slide => {
+    const {top,bottom,left,right} = slide.getBoundingClientRect();
+    return top <= innerHeight/2 && bottom > innerHeight/2 && left <= innerWidth/2 && right > innerWidth/2 &&
+      !slide.closest('[hidden],[aria-hidden="true"]') && getComputedStyle(slide).visibility !== 'hidden';
+  });
+  if (slides.length && active.length !== 1) return false;
+  const scope = active[0] || document;
+  const shown = s => Array.from(scope.querySelectorAll(s)).filter(e => e.getClientRects().length &&
     getComputedStyle(e).visibility !== 'hidden' &&
     !e.closest('.comment-item,.sub-comment-item,[data-e2e="comment-level-1"],[data-e2e="comment-level-2"],'+
       '[data-e2e="comment-item"],[aria-hidden="true"],[hidden]'));
@@ -199,7 +215,7 @@ export function datedReview({platform,date,now,readyOnly=false}) {
   let confirmed = false;
   for (const el of clocks) {
     const labels = [el.getAttribute('datetime'),el.getAttribute('title'),el.innerText]
-      .map(value => (value || '').trim()).filter(Boolean);
+      .map(value => (value || '').trim().replace(/^[·・]\s*/u,'')).filter(Boolean);
     const revision = labels.some(value => edited.test(value));
     for (const value of labels) {
       // An edit label describes its node's unqualified time attributes too.
@@ -222,12 +238,39 @@ export function approvedHotAuthor({platform,authors}) {
   const site = host => host.replace(/^www\./,'');
   const path = url => url.pathname.replace(/\/$/,'');
   const allowed = new Set(authors.map(address => path(new URL(address))));
-  return [...document.querySelectorAll(selector)].some(link => {
+  const slides = platform === 'dy' ? [...document.querySelectorAll('.slider-video')] : [];
+  const active = slides.filter(slide => {
+    const {top,bottom,left,right} = slide.getBoundingClientRect();
+    return top <= innerHeight/2 && bottom > innerHeight/2 && left <= innerWidth/2 && right > innerWidth/2 &&
+      !slide.closest('[hidden],[aria-hidden="true"]') && getComputedStyle(slide).visibility !== 'hidden';
+  });
+  if (slides.length && active.length !== 1) return false;
+  return [...(active[0] || document).querySelectorAll(selector)].some(link => {
     if (!link.getClientRects().length || link.closest('[hidden],[aria-hidden="true"],.comment-item')) return false;
     const author = new URL(link.href,location.href);
     return author.protocol==='https:' && !author.username && !author.password && !author.port &&
       site(author.hostname)===site(location.hostname) && allowed.has(path(author));
   });
+}
+
+export function douyinCommentButton(selector) {
+  const visible = node => {
+    if (!node.getClientRects().length || node.closest('[hidden],[aria-hidden="true"]') ||
+        getComputedStyle(node).visibility === 'hidden') return false;
+    const {top,bottom,left,right} = node.getBoundingClientRect();
+    return top < innerHeight && bottom > 0 && left < innerWidth && right > 0;
+  };
+  if ([...document.querySelectorAll('[data-e2e="comment-level-1"],[data-e2e="comment-item"],.comment-item')].some(visible)) return -1;
+  const hasSlides = document.querySelector('.slider-video');
+  const buttons = [...document.querySelectorAll(selector)].flatMap((button,index) => {
+    if (!visible(button)) return [];
+    if (hasSlides) {
+      const rect = button.closest('.slider-video')?.getBoundingClientRect();
+      if (!rect || rect.top > innerHeight/2 || rect.bottom <= innerHeight/2 || rect.left > innerWidth/2 || rect.right <= innerWidth/2) return [];
+    }
+    return [index];
+  });
+  return buttons.length===1 ? buttons[0] : -1;
 }
 
 export function thsDiscussionCards({selector, readyOnly = false, position = 0}) {
@@ -410,7 +453,7 @@ async function readPlatform(task, page, platform, spec, date) {
   }
   async function sample(track, include=true) {
     checkDestination(platform,await active.url());
-    const payload = await active.evaluate(extractComments,{platform,date,track,now:Date.now()});
+    const payload = await active.evaluate(extractComments,{platform,date,track,now:Date.now(),gateOnly:!include});
     if (['login_required','captcha_required'].includes(payload.status)) throw Error(payload.status);
     if (!include) return 0;
     detail.stage='comment_sample';
@@ -428,7 +471,7 @@ async function readPlatform(task, page, platform, spec, date) {
     return payload.comments.length;
   }
   async function readWork(track, discovered=false, thsMobile=false) {
-    const panel = platform === 'dy' ? '[data-e2e="video-player-comment"]' : '[aria-label="展开评论"]';
+    const panel = '[aria-label="展开评论"]';
     if (track !== 'community') {
       await sample(track,false);
       detail.stage='work_date';
@@ -451,18 +494,28 @@ async function readPlatform(task, page, platform, spec, date) {
     }
     let count = await sample(track);
     if (!count) {
-      const open = await active.evaluate(sel => {
-        const items = Array.from(document.querySelectorAll(sel)).filter(e=>e.getClientRects().length);
-        return items.length === 1 && !document.querySelector(
-          '[data-e2e="comment-level-1"],.comment-item,.reply_item,.comment__item');
-      },panel);
-      if (open) await active.click(panel,{label:'查看作品评论',timeout:budget(2500)});
+      if (platform === 'dy') {
+        const index = await active.evaluate(douyinCommentButton,DY_COMMENT_BUTTONS);
+        if (index >= 0) await active.click('loc=css:'+DY_COMMENT_BUTTONS+' >> nth='+index,
+          {label:'查看当前作品评论',timeout:budget(2500)});
+      } else {
+        const open = await active.evaluate(sel => {
+          const items = Array.from(document.querySelectorAll(sel)).filter(e=>e.getClientRects().length);
+          return items.length === 1 && !document.querySelector('.comment-item,.reply_item,.comment__item');
+        },panel);
+        if (open) await active.click(panel,{label:'查看作品评论',timeout:budget(2500)});
+      }
       const commentTimeout = discovered && (platform === 'xq' || platform === 'em' || thsMobile) ? 6500 : 1800;
       try {
-        await active.waitForFunction(()=>Boolean(document.querySelector(
+        await active.waitForFunction(inViewport=>[...document.querySelectorAll(
           '.reply_item,.reply-item,.comment__item,.comment-item,.comment_item,.cmt-item,.comment_domestic .discuss_card,'+
           '[data-e2e="comment-level-1"],[role="dialog"]'
-        )),undefined,{timeout:budget(commentTimeout)});
+        )].some(node=>{
+          if (!inViewport) return true;
+          const {top,bottom,left,right} = node.getBoundingClientRect();
+          return top < innerHeight && bottom > 0 && left < innerWidth && right > 0 &&
+            !node.closest('[hidden],[aria-hidden="true"]') && getComputedStyle(node).visibility !== 'hidden';
+        }),platform === 'dy' ? true : undefined,{timeout:budget(commentTimeout)});
       } catch (err) { if (controlError(err)) throw err; }
       count = await sample(track);
     }

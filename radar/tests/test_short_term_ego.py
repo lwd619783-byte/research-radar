@@ -166,10 +166,10 @@ def replay_html():
     """Execute the shipped extractComments function in real Chromium, entirely offline."""
     from playwright.sync_api import sync_playwright
     reader = (RADAR / 'tools/short_term_collector/ego_reader.mjs').as_uri()
-    program = (f'import {{extractComments,discoverWorks,approvedHotAuthor,datedReview,thsDiscussionCards}} from {json.dumps(reader)};'
-               'process.stdout.write(JSON.stringify([extractComments,discoverWorks,approvedHotAuthor,datedReview,thsDiscussionCards]'
+    program = (f'import {{extractComments,discoverWorks,approvedHotAuthor,datedReview,thsDiscussionCards,douyinCommentButton}} from {json.dumps(reader)};'
+               'process.stdout.write(JSON.stringify([extractComments,discoverWorks,approvedHotAuthor,datedReview,thsDiscussionCards,douyinCommentButton]'
                '.map(f=>f.toString())))')
-    extractor, discovery, author_check, work_date_check, ths_cards = json.loads(subprocess.check_output(
+    extractor, discovery, author_check, work_date_check, ths_cards, douyin_button = json.loads(subprocess.check_output(
         ['node', '--input-type=module', '-e', program], encoding='utf-8'))
     raw = {}
     with sync_playwright() as pw:
@@ -362,13 +362,65 @@ def replay_html():
         for invalid_path in (foreign_note, other_topic, creator, nested_note+'?xsec_token=fixture-only'):
             assert page.evaluate('(' + discovery + ')', dict(xhs_kol,targetPath=invalid_path)) == -1
         media_url = 'https://www.douyin.com/video/42'
-        page.route(media_url, lambda route: route.fulfill(content_type='text/html', body='''
-            <div data-e2e="video-author-name"><a href="/user/ACTUAL">作品作者</a></div>
+        page.route(media_url, lambda route: route.fulfill(content_type='text/html; charset=utf-8', body='''
+            <style>
+              body { margin: 0; overflow: hidden; }
+              .slider-video { position: absolute; left: 0; top: 0; width: 100vw; height: 100vh; }
+              #previous-video { top: -100vh; }
+              #next-video { top: 100vh; }
+            </style>
+            <section class="slider-video" id="previous-video">
+              <div class="video-info-detail">
+                <h1>前一条A股收盘复盘</h1>
+                <time>· 11-23 19:00</time>
+                <div data-e2e="video-author-name"><a href="/user/OFFSCREEN">前一条作品作者</a></div>
+              </div>
+              <button data-e2e="video-player-comment">前一条评论</button>
+            </section>
+            <section class="slider-video" id="active-video">
+              <div class="video-info-detail">
+                <h1>当前视频盘后复盘</h1>
+                <time>· 11小时前</time>
+                <div data-e2e="video-author-name"><a href="/user/ACTUAL">作品作者</a></div>
+              </div>
+              <button data-e2e="feed-comment-icon">当前作品评论</button>
+            </section>
+            <section class="slider-video" id="next-video">
+              <div class="video-info-detail">
+                <h1>下一条A股收盘复盘</h1>
+                <time>· 11-25 05:00</time>
+                <div data-e2e="video-author-name"><a href="/user/NEXT">下一条作品作者</a></div>
+              </div>
+              <button data-e2e="feed-comment-icon">下一条评论</button>
+            </section>
             <a href="/user/OTHER">相关推荐</a>'''))
         page.goto(media_url)
+        dy_clock = dict(platform='dy', date=str(DAY), now='2026-11-25T06:30:00+08:00')
+        assert page.evaluate('(' + work_date_check + ')', dy_clock) is True
+        assert page.evaluate('(' + work_date_check + ')', dict(dy_clock,date='2026-11-25')) is False
+        page.locator('#active-video h1').evaluate("node => { node.textContent = '厨房菜单'; }")
+        assert page.evaluate('(' + work_date_check + ')', dy_clock) is False
         observed = page.evaluate('(' + author_check + ')', dict(platform='dy', authors=['https://www.douyin.com/user/ACTUAL']))
         unrelated = page.evaluate('(' + author_check + ')', dict(platform='dy', authors=['https://www.douyin.com/user/OTHER']))
-        assert observed and not unrelated
+        offscreen = page.evaluate('(' + author_check + ')', dict(platform='dy', authors=[
+            'https://www.douyin.com/user/OFFSCREEN','https://www.douyin.com/user/NEXT']))
+        assert observed and not unrelated and not offscreen
+        control = '[data-e2e="video-player-comment"],[data-e2e="feed-comment-icon"]'
+        assert page.evaluate('('+douyin_button+')',control) == 1
+        page.locator('#active-video').evaluate('node=>node.insertAdjacentHTML("beforeend",'
+            "'<button id=second-control data-e2e=feed-comment-icon>重复按钮</button>')")
+        assert page.evaluate('('+douyin_button+')',control) == -1
+        page.locator('#second-control').evaluate('node=>node.remove()')
+        comment = ('<div data-e2e="comment-item"><span data-e2e="comment-content">{}</span>'
+                   '<time datetime="2026-11-24T19:00:00+08:00">今天 19:00</time></div>')
+        for slide, body in (('previous','屏幕外前一条的评论正文'),('active','当前作品可纳入的评论正文'),
+                            ('next','屏幕外后一条的评论正文')):
+            page.locator(f'#{slide}-video').evaluate('(node,html)=>node.insertAdjacentHTML("beforeend",html)',
+                                                   comment.format(body))
+        assert page.evaluate('('+douyin_button+')',control) == -1
+        assert page.evaluate('('+extractor+')',dict(dy_clock,gateOnly=True))['comments'] == []
+        current = page.evaluate('('+extractor+')',dy_clock)
+        assert [item['text'] for item in current['comments']] == ['当前作品可纳入的评论正文']
         browser.close()
     result = ego.collect_sentiment(DAY, captures=raw)
     assert len(result['platforms']) == len(result['posts']) == result['sampleCount'] == 5
