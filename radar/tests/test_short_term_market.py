@@ -494,6 +494,103 @@ class MarketTests(unittest.TestCase):
         self.assertIsNot(revised,raw)
         self.assertEqual(calls.call_count,2)
 
+    def test_recovery_reads_only_missing_daily_or_flow_on_displayed_dated_bk_rows(self):
+        dates = ['2026-11-17','2026-11-18','2026-11-19','2026-11-20',str(PREVIOUS),str(DAY)]
+        def row(code, pct, **fields):
+            return dict(code=code,name=code,date=str(DAY),pct=pct,**fields)
+        sw = row('SW801780',-.1)
+        # Preserve even an accepted zero and an accepted shorter spark. At the
+        # lower rank, restore a missing price/spark/cash amount without a flow read.
+        high = row('BK0001',.01,amount=0,price=101,spark=[101],fiveDayReturn=0)
+        low = row('BK0002',-.01,netFlow=0)
+        dated = dict(date=str(DAY),industries=[sw],concepts=[high,low],warnings=['prior_read_failed'])
+        original = json.dumps(dated)
+        requests = []
+        def get(url,params):
+            code = params['secid'][3:]
+            requests.append((code,'daily' if url==market.KLINE else 'flow'))
+            if code=='BK0001' and 'fflow/daykline/get' in url:
+                return {'data':dict(code=code,klines=[f'{DAY},-150,0,0,-100,-50'])}
+            self.assertEqual((code,url,params['klt']),('BK0002',market.KLINE,101))
+            bars = [f'{d},100,{px},102,98,50,70000,2,{px-100}' for d,px in zip(dates,[98,98,99,100,100,99])]
+            return {'data':dict(code=code,klines=bars)}
+        http = MarketHTTP()
+        with patch.object(http,'get_json',side_effect=get):
+            self.assertTrue(market.boards_recovery_needed(DAY,dated))
+            recovered = market.retry_missing_boards(DAY,dated,http)
+        self.assertEqual(requests,[('BK0001','flow'),('BK0002','daily')])
+        self.assertEqual(json.dumps(dated),original)
+        self.assertEqual(recovered['concepts'][0],{**high,'netFlow':-150})
+        restored = recovered['concepts'][1]
+        self.assertEqual((restored['netFlow'],restored['price'],restored['amount']),(0,99,70000))
+        self.assertEqual(restored['spark'],[98,99,100,100,99])
+        self.assertAlmostEqual(restored['fiveDayReturn'],99/98-1)
+        self.assertEqual(recovered['industries'],[sw])
+        self.assertEqual(recovered['warnings'],dated['warnings'])
+        self.assertFalse(market.boards_recovery_needed(DAY,recovered))
+        self.assertFalse(market.boards_recovery_needed(PREVIOUS,dated))
+
+        # A daily cash read must also preserve a shorter accepted curve and a
+        # previously accepted five-day value, even when a full series is available.
+        pinned = dict(low,price=99,spark=[99],fiveDayReturn=0)
+        with patch.object(http,'get_json',side_effect=get):
+            revised = market.retry_missing_boards(DAY,dict(dated,concepts=[pinned]),http)
+        self.assertEqual(revised['concepts'],[{**pinned,'amount':70000}])
+        self.assertNotIn('amount',pinned)
+        for conflict in (dict(pinned,price=90),dict(pinned,spark=[90])):
+            with patch.object(http,'get_json',side_effect=get):
+                revised = market.retry_missing_boards(DAY,dict(dated,concepts=[conflict]),http)
+            self.assertEqual(revised['concepts'],[conflict])
+
+        ready = dict(high,netFlow=0)
+        full = [dict(ready,code=f'BK{i:04d}',pct=i*.01) for i in range(2,7)]
+        hidden = dict(dated,concepts=[*full,high,row('BK0007',0),dict(low,date=str(PREVIOUS))])
+        self.assertFalse(market.boards_recovery_needed(DAY,hidden))
+        with patch.object(http,'get_json') as skipped:
+            self.assertEqual(market.retry_missing_boards(DAY,hidden,http),hidden)
+            skipped.assert_not_called()
+
+    def test_recovery_rejects_mismatched_bars_and_flows_with_separate_failure_budgets(self):
+        rows = [dict(code=f'BK{i:04d}',name='概念',date=str(DAY),pct=i/100) for i in range(1,6)]
+        raw = dict(date=str(DAY),industries=[dict(code='SW801780')],concepts=rows)
+        calls = []
+        def get(url,params):
+            code = params['secid'][3:]
+            if url == market.KLINE:
+                calls.append(('daily',code))
+                # First identity is wrong, then the published percentage contradicts the closes.
+                return {'data':dict(code='BK9999' if code=='BK0005' else code,
+                    klines=[f'{PREVIOUS},100,100',f'{DAY},100,99,0,0,0,1000,0,4'])}
+            self.assertIn('fflow/daykline/get',url)
+            calls.append(('flow',code))
+            observed = PREVIOUS if code=='BK0005' else DAY
+            return {'data':dict(code=code,klines=[f'{observed},10,0,0,90,10'])}
+        http = MarketHTTP()
+        with patch.object(http,'get_json',side_effect=get):
+            self.assertEqual(market.retry_missing_boards(DAY,raw,http),raw)
+        self.assertEqual(calls,[('daily','BK0005'),('flow','BK0005'),('daily','BK0004'),('flow','BK0004')])
+
+    def test_board_cutoff_checks_each_page_before_read_and_preserves_partial_detail(self):
+        ready = dict(code='BK0001',name='样本',pct=.0714,date=str(DAY))
+        raw = dict(date=str(DAY),industries=[ready],concepts=[],warnings=['concept_boards_missing'])
+        http = MarketHTTP()
+        self.assertTrue(market.boards_recovery_needed(DAY,raw))
+        recovered = market.retry_missing_boards(DAY,raw,http,can_read=lambda:not http.pages)
+        self.assertEqual(http.pages,[('m:90 t:3 f:!50',1)])
+        self.assertEqual(recovered,raw)
+        raw = dict(raw,concepts=[dict(code='SW801780')])
+        calls = []
+        def candles(url,params):
+            calls.append(url)
+            self.assertEqual(url,market.KLINE)
+            return {'data':dict(code='BK0001',klines=[f'{PREVIOUS},14,14',f'{DAY},15,15,15,14,1,700'])}
+        with patch.object(http,'get_json',side_effect=candles):
+            recovered = market.retry_missing_boards(DAY,raw,http,can_read=lambda:not calls)
+        self.assertEqual(calls,[market.KLINE])
+        self.assertEqual(recovered['industries'],[{**ready,'price':15,'amount':700}])
+        self.assertEqual(raw['industries'],[ready])
+        self.assertNotIn('price',ready)
+
     def test_missing_exchange_quotes_never_leak_aggregate_counts(self):
         http = MarketHTTP()
         http.stale = {'bj920001'}

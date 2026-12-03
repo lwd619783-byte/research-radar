@@ -38,6 +38,8 @@ LATE_BOARD_RETRY_TIME = time(20, 20)
 LATE_BOARD_RETRY_CUTOFF = time(20, 27)
 REFRESH_TIME = time(20, 28)
 FINAL_TIME = time(20, 30)
+# Allow two eight-second HTTP attempts and the 1.5-second pace before each.
+BOARD_REQUEST_RESERVE = timedelta(seconds=19)
 
 
 class CollectionError(ValueError):
@@ -244,6 +246,54 @@ def before_deadline(deadline, work):
         return pending.get(timeout=remaining)
     except Empty:
         return None
+
+
+def board_field_counts(day, raw):
+    from short_term_collector.market import number, rank_by_change
+
+    coverage = {}
+    for panel in ('industries','concepts'):
+        dated = [row for row in raw.get(panel) or [] if isinstance(row,dict) and row.get('date') == day.isoformat()
+                 and row.get('code')
+                 and number(row.get('pct')) is not None and type(row.get('pct')) in (int,float)]
+        ranked = []
+        for sign in (1,-1):
+            ranked.extend(rank_by_change((row for row in dated if row['pct']*sign>0),sign)[:5])
+        coverage[panel] = dict(displayed=len(ranked),
+                               prices=sum(number(row.get('price')) is not None for row in ranked),
+                               turnover=sum(number(row.get('amount')) is not None for row in ranked),
+                               netFlow=sum(number(row.get('netFlow')) is not None for row in ranked),
+                               fiveDaySpark=sum(isinstance(row.get('spark'),list) and len(row['spark'])==5
+                                                for row in ranked))
+    return coverage
+
+
+def retry_board_slot(day, raw, http, slot, cutoff, stage, receipt, phase):
+    from short_term_collector.market import boards_recovery_needed, retry_missing_boards
+
+    if now_bj() >= cutoff or not boards_recovery_needed(day,raw):
+        return raw
+    wait_until(day,slot)
+    if now_bj() >= cutoff:
+        return raw
+    before = board_field_counts(day,raw)
+    phase(stage+'StartedAt')
+
+    def can_read():
+        return now_bj() + BOARD_REQUEST_RESERVE < cutoff
+
+    recovered = before_deadline(cutoff,lambda source=raw:retry_missing_boards(day,source,http,can_read=can_read))
+    accepted = recovered is not None and now_bj() < cutoff
+    if accepted:
+        raw = recovered
+    elif stage == 'boardRetry':
+        raw = {**raw, 'warnings': [*raw.get('warnings', []), '板块晚间补采未完成']}
+    receipt[stage+'Coverage'] = dict(returnedBeforeCutoff=accepted,
+                                   industryRows=len(raw.get('industries') or []),
+                                   conceptRows=len(raw.get('concepts') or []),
+                                   fieldsBefore=before,fieldsAfter=board_field_counts(day,raw))
+    phase(stage+'FinishedAt')
+    return raw
 
 
 def refresh_before_final(day, raw, http):
@@ -459,18 +509,7 @@ def run_session(args, day, offline, fixture, http, path, preview, receipt, phase
                 phase('hardRetryFinishedAt')
         if args.evening:
             board_cutoff = datetime.combine(day, BOARD_RETRY_CUTOFF, BJ)
-            from short_term_collector.market import retry_missing_boards
-            if (not raw.get('industries') or not raw.get('concepts')) and now_bj() < board_cutoff:
-                wait_until(day, BOARD_RETRY_TIME)
-                phase('boardRetryStartedAt')
-                recovered = before_deadline(board_cutoff, lambda source=raw: retry_missing_boards(day, source, http))
-                if recovered is None:
-                    raw = {**raw, 'warnings': [*raw.get('warnings', []), '板块晚间补采未完成']}
-                else:
-                    raw = recovered
-                receipt['boardRetryCoverage'] = {'industryRows': len(raw.get('industries', [])),
-                                                 'conceptRows': len(raw.get('concepts', []))}
-                phase('boardRetryFinishedAt')
+            raw = retry_board_slot(day,raw,http,BOARD_RETRY_TIME,board_cutoff,'boardRetry',receipt,phase)
         if not offline:
             supplement_sw_anchors(day, raw, latest_before(history,day), http, board_cutoff if args.evening else None)
         if args.evening:
@@ -487,17 +526,7 @@ def run_session(args, day, offline, fixture, http, path, preview, receipt, phase
             phase('egoFinishedAt')
         if args.evening:
             late_cutoff = datetime.combine(day, LATE_BOARD_RETRY_CUTOFF, BJ)
-            if (not raw.get('industries') or not raw.get('concepts')) and now_bj() < late_cutoff:
-                wait_until(day, LATE_BOARD_RETRY_TIME)
-                phase('lateBoardRetryStartedAt')
-                recovered = before_deadline(late_cutoff, lambda source=raw: retry_missing_boards(day, source, http))
-                accepted = recovered is not None and now_bj() < late_cutoff
-                if accepted:
-                    raw = recovered
-                receipt['lateBoardRetryCoverage'] = {'returnedBeforeCutoff': accepted,
-                                                     'industryRows': len(raw.get('industries') or []),
-                                                     'conceptRows': len(raw.get('concepts') or [])}
-                phase('lateBoardRetryFinishedAt')
+            raw = retry_board_slot(day,raw,http,LATE_BOARD_RETRY_TIME,late_cutoff,'lateBoardRetry',receipt,phase)
             wait_until(day, REFRESH_TIME)
             phase('announcementCheckStartedAt')
             if refresh_before_final(day, raw, http):

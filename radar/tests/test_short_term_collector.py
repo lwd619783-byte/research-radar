@@ -1,6 +1,6 @@
 import copy
 from contextlib import redirect_stderr, redirect_stdout
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 import io
 import json
 from pathlib import Path
@@ -325,14 +325,85 @@ class ShortTermCollectorTests(unittest.TestCase):
                 self.assertEqual(receipt['coverage']['conceptRows'], count)
                 self.assertEqual(receipt['coverage']['industryRows'], len(raw['industries']))
                 if attempted:
-                    self.assertEqual(receipt['lateBoardRetryCoverage'], dict(returnedBeforeCutoff=ready,
-                                     industryRows=len(raw['industries']), conceptRows=count))
+                    late_coverage = receipt['lateBoardRetryCoverage']
+                    self.assertIs(late_coverage['returnedBeforeCutoff'],ready)
+                    self.assertEqual(late_coverage['industryRows'],len(raw['industries']))
+                    self.assertEqual(late_coverage['conceptRows'],count)
+                    self.assertEqual(late_coverage['fieldsBefore']['concepts']['displayed'],0)
+                    self.assertEqual(late_coverage['fieldsAfter']['concepts']['displayed'],count)
                 else:
                     self.assertNotIn('lateBoardRetryStartedAt', receipt)
                 self.assertEqual(bool(snapshot['days'][0]['concepts']['up']), ready)
                 self.assertEqual('concept_boards_missing' in snapshot['meta']['coverageWarnings'], not ready)
                 self.assertEqual(snapshot['generatedAt'], self.clock.isoformat(timespec='seconds'))
                 self.assertTrue(receipt['onTime'])
+
+    def test_present_board_details_are_retried_only_in_the_existing_windows(self):
+        from short_term_collector import market
+
+        raw = copy.deepcopy(self.fixture['market'])
+        row = dict(raw['concepts'][0],code='BK0031',price=51.05,fiveDayReturn=.032,netFlow=None)
+        raw['concepts'] = [row]
+        recovered = {**raw,'concepts':[{**row,'netFlow':80_000_000}]}
+        stamp = lambda clock: datetime.combine(self.day,clock,collector.BJ)
+        clock = stamp(time(19,0))
+        early = stamp(collector.BOARD_RETRY_CUTOFF)
+        late = stamp(collector.LATE_BOARD_RETRY_CUTOFF)
+        phases = []
+        receipt = {}
+
+        def wait(_, slot):
+            nonlocal clock
+            clock = max(clock,stamp(slot))
+
+        def read(day, original, http, *, can_read):
+            self.assertEqual(day,self.day)
+            self.assertIs(original,raw)
+            self.assertTrue(can_read())
+            return recovered
+
+        def bounded(deadline, work):
+            nonlocal clock
+            answer = work()
+            clock = deadline if deadline == early else stamp(time(20,21))
+            return answer
+
+        with (patch.object(collector,'now_bj',side_effect=lambda:clock),
+              patch.object(collector,'wait_until',side_effect=wait) as waits,
+              patch.object(collector,'before_deadline',side_effect=bounded),
+              patch.object(market,'retry_missing_boards',side_effect=read) as retry):
+            result = collector.retry_board_slot(self.day,raw,PublicHttp(),collector.BOARD_RETRY_TIME,early,
+                                                'boardRetry',receipt,phases.append)
+            self.assertIsNone(result['concepts'][0]['netFlow'])
+            result = collector.retry_board_slot(self.day,raw,PublicHttp(),collector.LATE_BOARD_RETRY_TIME,late,
+                                                'lateBoardRetry',receipt,phases.append)
+            complete = collector.retry_board_slot(self.day,result,PublicHttp(),collector.LATE_BOARD_RETRY_TIME,late,
+                                                  'lateBoardRetry',receipt,phases.append)
+            self.assertIs(complete,result)
+            self.assertEqual(retry.call_count,2)
+            self.assertEqual([call.args[1] for call in waits.call_args_list],[time(19,25),time(20,20)])
+        self.assertFalse(receipt['boardRetryCoverage']['returnedBeforeCutoff'])
+        self.assertEqual(receipt['boardRetryCoverage']['fieldsAfter']['concepts']['netFlow'],0)
+        self.assertTrue(receipt['lateBoardRetryCoverage']['returnedBeforeCutoff'])
+        self.assertEqual(receipt['lateBoardRetryCoverage']['fieldsBefore']['concepts']['netFlow'],0)
+        self.assertEqual(receipt['lateBoardRetryCoverage']['fieldsAfter']['concepts']['netFlow'],1)
+        self.assertIsNone(raw['concepts'][0]['netFlow'])
+
+    def test_board_retry_does_not_start_if_wait_crosses_cutoff(self):
+        from short_term_collector import market
+        raw = {**self.fixture['market'],'concepts':[]}
+        cutoff = datetime.combine(self.day,collector.BOARD_RETRY_CUTOFF,collector.BJ)
+        receipt = {}
+        phases = []
+        with (patch.object(collector,'now_bj',side_effect=[cutoff-timedelta(minutes=1),cutoff]),
+              patch.object(collector,'wait_until') as wait,
+              patch.object(market,'retry_missing_boards') as retry):
+            result = collector.retry_board_slot(self.day,raw,PublicHttp(),collector.BOARD_RETRY_TIME,cutoff,
+                                                'boardRetry',receipt,phases.append)
+        self.assertIs(result,raw)
+        wait.assert_called_once_with(self.day,collector.BOARD_RETRY_TIME)
+        retry.assert_not_called()
+        self.assertEqual((receipt,phases),({},[]))
 
     def test_missing_sw_anchor_fetches_one_directory_within_budget_for_reconciliation_only(self):
         from short_term_collector import market

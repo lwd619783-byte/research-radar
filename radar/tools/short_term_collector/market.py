@@ -1,6 +1,7 @@
 """Dated mainland cash-market observations for the local evening collector."""
 from __future__ import annotations
 
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from html.parser import HTMLParser
@@ -541,39 +542,61 @@ def boards(http, scope, day, attempt, url=CLIST):
     return em_board_details(http, rows, day, attempt)
 
 
-def em_board_details(http, rows, day, attempt):
+def _board_needs_daily(row):
+    return not row.get('spark') or any(row.get(k) is None for k in ('price','amount','fiveDayReturn'))
+
+
+def em_board_details(http, rows, day, attempt, *, recovery=False):
     """Enrich only the ranking frontiers, using exactly the same Eastmoney BK identity."""
-    rows.sort(key=lambda r:(r['pct'], r['code']))
     if not rows:
         return rows, []
-    leaders, remaining = board_frontier(rows)
-    extremes = {r['code'] for r in leaders}
+    if recovery:
+        # The caller already selected the displayed, date-bound rows from each panel.
+        selected, extremes = rows, set()
+    else:
+        rows.sort(key=lambda r:(r['pct'], r['code']))
+        leaders, remaining = board_frontier(rows)
+        selected = leaders + remaining
+        extremes = {r['code'] for r in leaders}
     # Visit the displayed leaders first. Stop polling a broken feed after two
     # consecutive failures, independently for price and flow.
-    selected = {r['code']:r for r in leaders + remaining}
     date_keys = [day]
     for _ in range(5):
         date_keys.insert(0,prior_session(date_keys[0]))
     keys = [d.isoformat() for d in date_keys]
     segments = []
     date_errors = flow_errors = 0
-    for code,row in selected.items():
-        if date_errors < 2:
+    for row in selected:
+        code = row['code']
+        if date_errors < 2 and (not recovery or _board_needs_daily(row)):
             def daily():
+                before = row.copy() if recovery else None
                 bars = board_candles(http, code, day, 101)
                 close, amount, reported_pct = bars[keys[-1]]
                 prior = bars[keys[-2]][0]
                 pct = reported_pct if reported_pct is not None else 100*(close/prior-1)
                 if abs(pct-100*row['pct']) > 0.02:
                     raise ValueError('board_daily_return_mismatch')
+                if recovery:
+                    if abs(100*(close/prior-1)-100*row['pct']) > 0.02:
+                        raise ValueError('board_daily_return_mismatch')
+                    if row.get('price') is not None and row['price'] != close:
+                        raise ValueError('board_daily_close_mismatch')
+                    if row.get('spark') and any(
+                            k in bars and bars[k][0] != accepted
+                            for k,accepted in zip(reversed(keys),reversed(row['spark']))):
+                        raise ValueError('board_daily_series_mismatch')
                 if row.get('price') is None:
                     row['price'] = close
                 if amount is not None and amount >= 0 and row.get('amount') is None:
                     row['amount'] = amount
                 if all(k in bars for k in keys[-5:]):
-                    row['spark'] = [bars[k][0] for k in keys[-5:]]
-                    if keys[0] in bars:
+                    if not recovery or not row.get('spark'):
+                        row['spark'] = [bars[k][0] for k in keys[-5:]]
+                    if keys[0] in bars and (not recovery or row.get('fiveDayReturn') is None):
                         row['fiveDayReturn'] = close/bars[keys[0]][0]-1
+                if recovery and row == before:
+                    raise ValueError('board_daily_no_new_value')
                 return prior
             prior = attempt('board_daily_missing', daily)
             date_errors = 0 if prior is not None else date_errors+1
@@ -906,11 +929,52 @@ def _load_board(day, panel, http, warnings):
     return result
 
 
-def retry_missing_boards(day, raw, http):
-    """Recover missing complete dated board lists without refreshing accepted observations."""
+def _missing_bk_details(day, rows):
+    # Mirror the displayed ranks on each side of zero, including non-BK rows
+    # in the ranking. Only an explicitly dated, unambiguous BK identity can be enriched.
+    quotes = [r for r in rows if isinstance(r,dict) and r.get('date',day.isoformat()) == day.isoformat()
+              and isinstance(r.get('name'),str) and r['name'].strip()
+              and isinstance(r.get('code'),str) and r['code'].strip()
+              and type(r.get('pct')) in (int,float) and math.isfinite(r['pct'])]
+    up, down = (rank_by_change((r for r in quotes if sign*r['pct']>0),sign)[:5] for sign in (1,-1))
+    counts = Counter(r['code'] for r in quotes)
+    selected = up[:1] + down[:1] + up[1:] + down[1:]
+    return [r for r in selected if r.get('date') == day.isoformat() and counts[r['code']] == 1
+            and re.fullmatch(r'BK\d+',r['code']) and (r.get('netFlow') is None or _board_needs_daily(r))]
+
+
+def boards_recovery_needed(day, raw):
+    return raw.get('date') == day.isoformat() and any(
+        not raw.get(panel) or _missing_bk_details(day,raw[panel]) for panel in BOARD_FEEDS)
+
+
+class _BoardRecoveryReads:
+    """Check the remaining phase budget at every provider call, including pagination."""
+
+    def __init__(self, http, can_read):
+        self.http = http
+        self.can_read = can_read
+
+    def _check(self):
+        if not self.can_read():
+            raise TimeoutError('board_recovery_cutoff')
+
+    def get_json(self, *args, **kwargs):
+        self._check()
+        return self.http.get_json(*args, **kwargs)
+
+    def get_text(self, *args, **kwargs):
+        self._check()
+        return self.http.get_text(*args, **kwargs)
+
+
+def retry_missing_boards(day, raw, http, *, can_read=None):
+    """Recover missing lists first, then missing details on the original displayed BK rows."""
     revised = dict(raw)
     if raw.get('date') != day.isoformat():
         return revised
+    if can_read is not None:
+        http = _BoardRecoveryReads(http,can_read)
     quotes = {r['code']:r for r in raw.get('stocks') or [] if r.get('date') == day.isoformat() and r.get('code')}
     for panel in BOARD_FEEDS:
         if raw.get(panel):
@@ -941,6 +1005,18 @@ def retry_missing_boards(day, raw, http):
         revised['intraday'] = merged
         warnings = [w for w in revised.get('warnings',[]) if w != err]
         revised['warnings'] = warnings + sorted(errors.difference(warnings))
+    selected = []
+    for panel in BOARD_FEEDS:
+        # A newly acquired list already had its own initial enrichment. A timed-out
+        # worker may finish later, so never expose its writes through the input rows.
+        originals = raw.get(panel) or []
+        copies = [r.copy() if isinstance(r,dict) else r for r in originals]
+        missing = _missing_bk_details(day,copies)
+        if missing:
+            revised[panel] = copies
+            selected.extend(missing)
+    if selected:
+        em_board_details(http,selected,day,_record_failures(set()),recovery=True)
     return revised
 
 
