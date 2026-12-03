@@ -359,10 +359,11 @@ async function readPlatform(task, page, platform, spec, date) {
   for (const [track, urls] of Object.entries(requested)) {
     let matched = 0, worksRead = 0, failed = false, expired = false;
     const xueqiuWorks = new Set();
+    const attemptedSocialWorks = new Set();
     if (!urls.length) { trackStatus[track]='unconfigured'; continue; }
     deadline=Date.now()+(track === 'community' ? 36000 : 26000);
     detail=trackDetails[track]={stage:'configured', navigationRetries:0, links:0, works:0,
-      workLinkTimeouts:0, workDateRejected:0, hotAuthorRejected:0, rows:0, dated:0, inWindow:0};
+      workLinkTimeouts:0, workLinkReplacements:0, workDateRejected:0, hotAuthorRejected:0, rows:0, dated:0, inWindow:0};
     if(urls.length>3) truncated=true;
     const seeds = urls.slice(0,3);
     for (const [seedIndex, seed] of seeds.entries()) {
@@ -406,8 +407,10 @@ async function readPlatform(task, page, platform, spec, date) {
         detail.links=Math.max(detail.links, links.length);
         if(links.length>=6)truncated=true;
         const communityBase = track === 'community' ? await active.url() : null;
-        for (const [index,path] of links.entries()) {
+        for (const [index,listedPath] of links.entries()) {
           if (worksRead>=LIMIT_PER_TRACK || Date.now()>=deadline) { truncated=true; break; }
+          let path = listedPath;
+          if (attemptedSocialWorks.has(path)) continue;
           const xueqiuPath = platform === 'xq' ? path.replace(/\/$/, '') : null;
           if (xueqiuPath && xueqiuWorks.has(xueqiuPath)) continue;
           let preserve=false;
@@ -419,24 +422,35 @@ async function readPlatform(task, page, platform, spec, date) {
               detail.stage='work_navigation';
               await active.goto(work.href, {waitUntil:'commit',timeout:budget(15000)});
             } else {
+              attemptedSocialWorks.add(path);
               if (index) {
                 active = page;
                 await go(seed, false);
                 await sample(track,false);
               }
               detail.stage='work_link';
-              const target = {platform,track,targetPath:path};
+              let target = {platform,track,targetPath:path};
               let anchorIndex = await active.evaluate(discoverWorks,target);
               if (anchorIndex < 0) {
+                let linkWaitError;
                 try {
                   await active.waitForFunction(discoverWorks,{...target,readyOnly:true},{timeout:budget(6500)});
                 } catch (err) {
                   if (controlError(err) || !timedOut(err)) throw err;
-                  await sample(track,false);
                   detail.workLinkTimeouts++;
-                  throw err;
+                  linkWaitError = err;
                 }
                 await sample(track,false);
+                if (linkWaitError) {
+                  const visible = await active.evaluate(discoverWorks,{platform,track});
+                  const replacement = visible.find(candidate => !attemptedSocialWorks.has(candidate));
+                  if (!replacement) throw linkWaitError;
+                  path = replacement;
+                  target = {platform,track,targetPath:path};
+                  attemptedSocialWorks.add(path);
+                  detail.workLinkReplacements++;
+                  truncated = true;
+                }
                 anchorIndex = await active.evaluate(discoverWorks,target);
               }
               if (anchorIndex < 0) throw Error('work_link_missing');

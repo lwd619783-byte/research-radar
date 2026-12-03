@@ -6,6 +6,7 @@ import {approvedHotAuthor, discoverWorks, datedReview, extractComments, readPlat
 
 const date = '2026-11-24';
 const xhsWorks = ['/explore/1234567890abcdef','/explore/abcdef1234567890'];
+const freshXhsWork = '/explore/aaabbbcccddd1234';
 const xqWorks = ['/123456/789012','/345678/901234'];
 const platforms = {
   em: {seeds: ['https://guba.eastmoney.com/list,zssh000001.html']},
@@ -18,7 +19,7 @@ const platforms = {
 class FakePage {
   constructor({fail, challenge, clock, latency = () => 0, forumWork = null,
     delayedForum = false, delayedHot = false, delayedCommentPlatform = null, stalledLoad = false,
-    xhsReloadDelay = null, fixedXueqiu = false}) {
+    xhsReloadDelay = null, changedXhsResults = false, fixedXueqiu = false}) {
     this.fail = fail;
     this.challenge = challenge;
     this.clock = clock;
@@ -32,6 +33,7 @@ class FakePage {
     this.hotReady = !delayedHot;
     this.xhsReloadDelay = xhsReloadDelay;
     this.xhsReloadReady = false;
+    this.changedXhsResults = changedXhsResults;
     this.fixedXueqiu = fixedXueqiu;
     this.xueqiuDiscoveredAt = [];
     this.opened = [];
@@ -79,7 +81,10 @@ class FakePage {
     }
     if (fn === discoverWorks) {
       if (args.platform === 'xhs' && args.track === 'hot' && this.xhsReloadDelay !== null) {
-        if (!args.targetPath) return xhsWorks;
+        if (!args.targetPath) {
+          const reloaded = this.navigations.get(this.address)?.length > 1;
+          return this.changedXhsResults && reloaded ? [xhsWorks[0],freshXhsWork] : xhsWorks;
+        }
         if (args.targetPath === xhsWorks[1]) return this.xhsReloadReady ? 2 : -1;
         return 0;
       }
@@ -224,6 +229,19 @@ test('a missing XHS card is never opened and retains the previous work rejection
   assert.equal(hot.workDateRejected,1);
   assert.equal(hot.workLinkTimeouts,1);
   assert.ok(!page.opened.includes(xhsWorks[1]));
+});
+
+test('a replaced XHS card can use an unvisited work from the same approved search', async () => {
+  const {result,page} = await replay({fail:() => false,xhsReloadDelay:9000,changedXhsResults:true});
+  const hot = result.xhs.trackDetails.hot;
+  assert.equal(result.xhs.trackStatus.hot,'ok');
+  assert.equal(hot.works,2);
+  assert.equal(hot.inWindow,1);
+  assert.equal(hot.workDateRejected,1);
+  assert.equal(hot.workLinkTimeouts,1);
+  assert.equal(hot.workLinkReplacements,1);
+  assert.ok(!page.opened.includes(xhsWorks[1]));
+  assert.equal(page.opened.filter(path => path === freshXhsWork).length,1);
 });
 
 test('a selected social path prefers a visible first-party work over hidden and misleading matches', () => {

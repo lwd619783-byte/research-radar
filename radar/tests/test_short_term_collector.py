@@ -223,7 +223,7 @@ class ShortTermCollectorTests(unittest.TestCase):
         diagnostics = {
             'em': {'community': {'status': 'ok', 'stage': 'comment_sample', 'links': 1}},
             'xhs': {'hot': {'status': 'timeout', 'stage': 'work_link', 'works': 1,
-                            'workLinkTimeouts': 2, 'workDateRejected': 1}},
+                            'workLinkTimeouts': 2, 'workLinkReplacements': 1, 'workDateRejected': 1}},
         }
         captured['platformDiagnostics'] = diagnostics
 

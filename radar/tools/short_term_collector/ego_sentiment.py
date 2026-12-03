@@ -42,7 +42,7 @@ BEAR = re.compile('看跌|看空|空头|偏弱|走弱|下跌|跌破|缩量回落
 CJ = timezone(timedelta(hours=8))
 SIGNATURE = 'dated-comments-v4'
 METHOD_SUFFIXES = {'em': '-reply-priority', 'xq': '-unique-discussions',
-                   'dy': '-recheck-work-link', 'xhs': '-recheck-work-link'}
+                   'dy': '-recheck-visible-work', 'xhs': '-recheck-visible-work'}
 MARK = 'RESEARCH_RADAR_EGO_V4 '
 STATUS = {'ok', 'partial', 'empty', 'no_sample', 'timeout', 'login_required', 'captcha',
           'handoff', 'unavailable', 'skipped', 'error', 'user_control'}
@@ -52,7 +52,7 @@ TRACK_STAGES = {'configured', 'seed_navigation', 'seed_loaded', 'work_link', 'wo
 # The reader tries up to three seeds and six works per seed. DOM counts may
 # include visible comments outside the window, so they can exceed the sample cap.
 TRACK_COUNT_LIMITS = {'navigationRetries': 3, 'links': 6, 'works': 18, 'rows': 100_000,
-                      'dated': 100_000, 'inWindow': 100_000, 'workLinkTimeouts': 18,
+                      'dated': 100_000, 'inWindow': 100_000, 'workLinkTimeouts': 18, 'workLinkReplacements': 18,
                       'workDateRejected': 18, 'hotAuthorRejected': 18}
 
 
