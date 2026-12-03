@@ -44,7 +44,9 @@ class SentimentTests(unittest.TestCase):
         raw = {
             'em': {'status': 'timeout', 'trackStatus': {'community': 'timeout', private: 'ok'},
                    'trackDetails': {'community': {'stage': 'seed_navigation', 'navigationRetries': 1,
-                        'links': 0, 'rows': 0, 'works': False, 'inWindow': 10**20, 'dated': -1, 'url': private},
+                        'links': 0, 'rows': 0, 'works': False, 'inWindow': 10**20, 'dated': -1,
+                        'missingTimestamp': 2, 'beforeSessionDate': 3, 'beforeWindow': 1,
+                        'afterWindow': private, 'overlapsWindow': False, 'url': private},
                         'hot': {'stage': 'hot_author'}}},
             'xhs': {'status': 'empty', 'trackStatus': {'kol': 'unconfigured', 'hot': private},
                     'trackDetails': {'hot': {'stage': 'work_link', 'navigationRetries': True, 'links': '0',
@@ -57,7 +59,8 @@ class SentimentTests(unittest.TestCase):
         self.assertIsNone(data['score'])
         self.assertEqual(data['platformDiagnostics'], {
             'em': {'community': {'status': 'timeout', 'stage': 'seed_navigation', 'navigationRetries': 1,
-                                 'links': 0, 'rows': 0}},
+                                 'links': 0, 'rows': 0, 'missingTimestamp': 2,
+                                 'beforeSessionDate': 3, 'beforeWindow': 1}},
             'xhs': {'kol': {'status': 'unconfigured'}, 'hot': {
                 'stage': 'work_link', 'workLinkTimeouts': 2, 'workLinkReplacements': 1, 'workDateRejected': 1}}})
         self.assertNotIn(private, json.dumps(data))
@@ -184,7 +187,7 @@ def replay_html():
           <time datetime="2026-11-24T20:16:00+08:00">2分钟前</time></div>''')
         result = page.evaluate('(' + extractor + ')', dict(platform='xhs', date=str(DAY),
             now='2026-11-24T20:17:00+08:00', track='hot'))
-        assert result['comments'] == [] and result['counts'] == {'rows':1,'dated':1,'inWindow':0}
+        assert result['comments'] == [] and result['counts']['afterWindow'] == 1
         page.set_content('''
           <div class="reply_item"><div class="reply_title_span">盘后评论内容位于已验证窗口</div>
             <span class="pubtime">发表于 11-24 19:17:11</span></div>
@@ -192,8 +195,17 @@ def replay_html():
             <span class="pubtime">发表于 11-24 21:28:06</span></div>''')
         result = page.evaluate('(' + extractor + ')', dict(platform='em', date=str(DAY),
             now='2026-11-24T23:40:00+08:00', track='community'))
-        assert result['counts'] == {'rows':2,'dated':2,'inWindow':1}
+        assert result['counts'] == {'rows':2,'dated':2,'inWindow':1,'missingTimestamp':0,
+            'beforeSessionDate':0,'beforeWindow':0,'afterWindow':1,'overlapsWindow':0}
         assert [comment['time'] for comment in result['comments']] == ['19:17']
+        page.set_content(''.join(f'<div class="comment-item"><p class="comment-content">样本复盘讨论</p>{label}</div>'
+            for label in ('', '<time>昨天 18:30</time>', '<time>今天 14:59</time>', '<time>今天 20:16</time>',
+                          '<time>14分钟前</time>', '<time>今天 18:30</time>')))
+        result = page.evaluate('(' + extractor + ')', dict(platform='xq', date=str(DAY),
+            now='2026-11-24T20:30:30+08:00', track='community'))
+        assert result['counts'] == {'rows':6,'dated':5,'inWindow':1,'missingTimestamp':1,
+            'beforeSessionDate':1,'beforeWindow':1,'afterWindow':1,'overlapsWindow':1}
+        assert [comment['time'] for comment in result['comments']] == ['18:30']
         url = 'https://xueqiu.com/S/SH000001'
         page.route(url, lambda route: route.fulfill(content_type='text/html', body='''
             <a href="https://www.xueqiu.com/123/456">收盘讨论</a>

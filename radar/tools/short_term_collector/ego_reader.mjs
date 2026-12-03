@@ -8,6 +8,8 @@ const HOSTS = {
 const PLATFORMS = Object.keys(HOSTS);
 const LIMIT_PER_TRACK = 2;
 const MAX_COMMENTS = 20;
+const COMMENT_COUNTS = ['rows','dated','inWindow','missingTimestamp','beforeSessionDate',
+  'beforeWindow','afterWindow','overlapsWindow'];
 
 function safeUrl(platform, address) {
   try {
@@ -51,6 +53,7 @@ export function extractComments({platform, date, now = Date.now(), track = 'comm
   const observed = typeof now === 'number' ? now : Date.parse(now);
   const inChina = ms => new Date(ms + 8 * 3600000).toISOString().slice(0, 16);
   const dateToday = inChina(observed).slice(0,10);
+  const dayStart = Date.parse(date + 'T00:00:00+08:00');
   const start = Date.parse(date + (['dy','xhs'].includes(platform) ? 'T18:00:00+08:00' : 'T15:00:00+08:00'));
   const end = Math.min(observed, Date.parse(date + 'T20:15:59.999+08:00'));
   // Relative labels have rounding uncertainty. Accept only intervals entirely
@@ -84,7 +87,8 @@ export function extractComments({platform, date, now = Date.now(), track = 'comm
     return Number.isFinite(lo) && Number.isFinite(hi) ? {lo,hi} : null;
   }
   const comments = [], seen = new Set();
-  const counts = {rows:0, dated:0, inWindow:0};
+  const counts = {rows:0, dated:0, inWindow:0, missingTimestamp:0, beforeSessionDate:0,
+    beforeWindow:0, afterWindow:0, overlapsWindow:0};
   for (const row of document.querySelectorAll(rowSelector)) {
     if (!visible(row)) continue;
     counts.rows++;
@@ -92,13 +96,22 @@ export function extractComments({platform, date, now = Date.now(), track = 'comm
       el => visible(el) && el.closest(rowSelector) === row);
     const content = own(bodySelector);
     const clock = own(timeSelector);
-    if (!content || !clock) continue;
-    const rawTime = [clock.getAttribute('datetime'), clock.getAttribute('data-time'),
-      clock.getAttribute('title'), clock.innerText].filter(Boolean);
+    if (!content) continue;
+    const rawTime = clock ? [clock.getAttribute('datetime'), clock.getAttribute('data-time'),
+      clock.getAttribute('title'), clock.innerText].filter(Boolean) : [];
     const time = rawTime.map(moment).find(Boolean);
-    if (!time) continue;
+    if (!time) {
+      counts.missingTimestamp++;
+      continue;
+    }
     counts.dated++;
-    if (!(time.lo >= start && time.hi <= end)) continue;
+    if (!(time.lo >= start && time.hi <= end)) {
+      if (time.hi < dayStart) counts.beforeSessionDate++;
+      else if (time.hi < start) counts.beforeWindow++;
+      else if (time.lo > end) counts.afterWindow++;
+      else counts.overlapsWindow++;
+      continue;
+    }
     counts.inWindow++;
     const stamp = inChina(time.hi);
     // Isolate the comment body. A nested author, handle or profile element
@@ -308,7 +321,12 @@ async function readPlatform(task, page, platform, spec, date) {
     if (['login_required','captcha_required'].includes(payload.status)) throw Error(payload.status);
     if (!include) return 0;
     detail.stage='comment_sample';
-    for (const name of ['rows','dated','inWindow']) detail[name] = Math.max(detail[name], payload.counts?.[name] ?? 0);
+    // Repeated snapshots may include the same rows. Keep the largest single-page count.
+    for (const name of COMMENT_COUNTS) {
+      if (Object.hasOwn(payload.counts || {},name)) {
+        detail[name] = Math.max(detail[name] ?? 0,payload.counts[name]);
+      }
+    }
     if(payload.truncated) truncated=true;
     for (const c of payload.comments) {
       const key = c.date+'|'+c.time+'|'+c.text;

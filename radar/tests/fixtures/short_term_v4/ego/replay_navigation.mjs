@@ -74,7 +74,7 @@ class FakePage {
         return {status: 'ok', comments: []};
       }
       if (args.platform === 'xq' && this.fixedXueqiu && !this.address.endsWith(xqWorks[1])) {
-        return {status:'ok',counts:{rows:2,dated:2,inWindow:0},comments:[]};
+        return {status:'ok',counts:{rows:2,dated:2,inWindow:0,beforeSessionDate:2},comments:[]};
       }
       return {status: 'ok', counts: {rows: 1, dated: 1, inWindow: 1},
         comments: [{text: '离线复盘评论 ' + args.track, track: args.track, date, time: '19:20'}]};
@@ -301,6 +301,7 @@ test('a fixed Xueqiu post does not seed a crawl or repeat in the stock timeline'
   assert.ok(page.navigations.has(new URL(xqWorks[1],list).href));
   assert.equal(result.xq.trackDetails.community.works,2);
   assert.equal(result.xq.trackDetails.community.inWindow,1);
+  assert.equal(result.xq.trackDetails.community.beforeSessionDate,2);
 });
 
 test('stock bar reply counts prioritize readable discussions without discarding unknown rows', () => {

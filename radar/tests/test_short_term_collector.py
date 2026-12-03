@@ -221,7 +221,8 @@ class ShortTermCollectorTests(unittest.TestCase):
         raw.update(concepts=[], warnings=['concept_boards_missing'])
         captured = collect_sentiment(self.day, captures=self.fixture['egoCaptures'])
         diagnostics = {
-            'em': {'community': {'status': 'ok', 'stage': 'comment_sample', 'links': 1}},
+            'em': {'community': {'status': 'ok', 'stage': 'comment_sample', 'links': 1,
+                                 'missingTimestamp': 2, 'beforeSessionDate': 1}},
             'xhs': {'hot': {'status': 'timeout', 'stage': 'work_link', 'works': 1,
                             'workLinkTimeouts': 2, 'workLinkReplacements': 1, 'workDateRejected': 1}},
         }

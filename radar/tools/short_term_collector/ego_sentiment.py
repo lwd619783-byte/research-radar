@@ -52,7 +52,9 @@ TRACK_STAGES = {'configured', 'seed_navigation', 'seed_loaded', 'work_link', 'wo
 # The reader tries up to three seeds and six works per seed. DOM counts may
 # include visible comments outside the window, so they can exceed the sample cap.
 TRACK_COUNT_LIMITS = {'navigationRetries': 3, 'links': 6, 'works': 18, 'rows': 100_000,
-                      'dated': 100_000, 'inWindow': 100_000, 'workLinkTimeouts': 18, 'workLinkReplacements': 18,
+                      'dated': 100_000, 'inWindow': 100_000, 'missingTimestamp': 100_000,
+                      'beforeSessionDate': 100_000, 'beforeWindow': 100_000, 'afterWindow': 100_000,
+                      'overlapsWindow': 100_000, 'workLinkTimeouts': 18, 'workLinkReplacements': 18,
                       'workDateRejected': 18, 'hotAuthorRejected': 18}
 
 
