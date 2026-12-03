@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {runInNewContext} from 'node:vm';
-import {approvedHotAuthor, discoverWorks, datedReview, extractComments, readPlatforms}
+import {approvedHotAuthor, discoverWorks, datedReview, extractComments, readPlatforms, thsDiscussionCards}
   from '../../../../tools/short_term_collector/ego_reader.mjs';
 
 const date = '2026-11-24';
 const xhsWorks = ['/explore/1234567890abcdef','/explore/abcdef1234567890'];
 const freshXhsWork = '/explore/aaabbbcccddd1234';
 const xqWorks = ['/123456/789012','/345678/901234'];
+const thsFeed = 'https://t.10jqka.com.cn/m/guba/1A0001/';
+const thsArticle = 'https://mp.10jqka.com.cn/lgt/article_detail/index.html';
 const platforms = {
   em: {seeds: ['https://guba.eastmoney.com/list,zssh000001.html']},
   xq: {seeds: ['https://xueqiu.com/S/SH000001']},
@@ -19,7 +21,7 @@ const platforms = {
 class FakePage {
   constructor({fail, challenge, clock, latency = () => 0, forumWork = null,
     delayedForum = false, delayedHot = false, delayedCommentPlatform = null, stalledLoad = false,
-    xhsReloadDelay = null, changedXhsResults = false, fixedXueqiu = false}) {
+    xhsReloadDelay = null, changedXhsResults = false, fixedXueqiu = false, thsTargets = null}) {
     this.fail = fail;
     this.challenge = challenge;
     this.clock = clock;
@@ -35,6 +37,9 @@ class FakePage {
     this.xhsReloadReady = false;
     this.changedXhsResults = changedXhsResults;
     this.fixedXueqiu = fixedXueqiu;
+    this.thsTargets = thsTargets;
+    this.thsReady = false;
+    this.thsOpened = [];
     this.xueqiuDiscoveredAt = [];
     this.opened = [];
     this.address = 'about:blank';
@@ -63,6 +68,10 @@ class FakePage {
   async url() { return this.address; }
 
   async evaluate(fn, args) {
+    if (fn === thsDiscussionCards) {
+      assert.equal(this.address,thsFeed);
+      return this.thsTargets.map((_,index)=>index);
+    }
     if (fn === extractComments) {
       if (this.challenge?.platform === args.platform) {
         return {status: this.challenge.status, comments: []};
@@ -75,6 +84,15 @@ class FakePage {
       }
       if (args.platform === 'xq' && this.fixedXueqiu && !this.address.endsWith(xqWorks[1])) {
         return {status:'ok',counts:{rows:2,dated:2,inWindow:0,beforeSessionDate:2},comments:[]};
+      }
+      if (args.platform === 'ths' && this.thsTargets) {
+        if (this.address === thsFeed) {
+          return {status:'ok',comments:[{text:'列表预览不得记入',track:args.track,date,time:'17:00'}]};
+        }
+        if (!this.thsReady) return {status:'empty',comments:[]};
+        const id = new URL(this.address).searchParams.get('contentId');
+        return {status:'ok',counts:{rows:1,dated:1,inWindow:1},
+          comments:[{text:'离线同花顺讨论 '+id,track:args.track,date,time:'19:20'}]};
       }
       return {status: 'ok', counts: {rows: 1, dated: 1, inWindow: 1},
         comments: [{text: '离线复盘评论 ' + args.track, track: args.track, date, time: '19:20'}]};
@@ -100,11 +118,22 @@ class FakePage {
     }
     if (fn === datedReview) return this.xhsReloadDelay === null || !this.address.endsWith(xhsWorks[0]);
     if (fn === approvedHotAuthor) return args.authors.length > 0;
-    if ((this.forumWork || this.delayedCommentPlatform || this.fixedXueqiu) && args === '[aria-label="展开评论"]') return false;
+    if ((this.forumWork || this.delayedCommentPlatform || this.fixedXueqiu || this.thsTargets) &&
+        args === '[aria-label="展开评论"]') return false;
     assert.fail('Unexpected evaluation in navigation replay');
   }
 
   async click(selector) {
+    const title = selector.match(/^loc=css:\.common_post \.title\.title__normal >> nth=(\d+)$/);
+    if (title) {
+      assert.equal(this.address,thsFeed);
+      const target = this.thsTargets[Number(title[1])];
+      assert.ok(target);
+      this.address = target;
+      this.thsOpened.push(target);
+      this.thsReady = false;
+      return {};
+    }
     const path = selector.match(/a\[href\*="([^"]+)"\]/)?.[1];
     assert.ok(path, 'Only the selected synthetic work may be opened');
     if (this.xhsReloadDelay !== null && path === xhsWorks[1]) {
@@ -117,6 +146,18 @@ class FakePage {
   }
 
   async waitForFunction(fn,args,opts) {
+    if (this.thsTargets && (args === thsArticle || this.address.startsWith(thsArticle))) {
+      if (args === thsArticle) {
+        assert.ok(opts.timeout <= 3200);
+        const location = new URL(this.address);
+        const result = runInNewContext(`(${fn.toString()})(args)`,{location,args});
+        if (!result) throw Error('Article navigation timed out');
+      } else if (args === undefined) {
+        assert.ok(opts.timeout >= 4500 && opts.timeout <= 6500);
+        this.clock.value += 4500;
+        this.thsReady = true;
+      }
+    }
     if (fn === discoverWorks && args.targetPath === xhsWorks[1] && this.xhsReloadDelay !== null) {
       assert.equal(args.readyOnly,true);
       assert.ok(opts.timeout <= 6500);
@@ -339,6 +380,32 @@ test('Xueqiu tries same-day publications before unknown posts without relying on
   options.date = '2026-11-23';
   const historical = runInNewContext(`(${discoverWorks.toString()})(options)`,{...context,options});
   assert.deepEqual(Array.from(historical),[0,1,2,3,4,5].map(path));
+});
+
+test('THS follows visible cards to dated replies and skips duplicate details and off-site destinations', async () => {
+  const first = thsArticle+'?contentId=offline_a';
+  const second = thsArticle+'?contentId=offline_b';
+  const targets = [first,first,'https://example.test/lgt/article_detail/index.html?contentId=offline_c',
+    'https://mp.10jqka.com.cn/other?contentId=offline_d',second];
+  const {result,page,task} = await replay({fail:()=>false,thsTargets:targets},
+    {...platforms,ths:{seeds:[thsFeed]}});
+  assert.deepEqual(page.thsOpened,targets);
+  assert.equal(page.navigations.get(thsFeed).length,5);
+  assert.equal(result.ths.status,'ok');
+  assert.equal(result.ths.trackDetails.community.works,2);
+  assert.deepEqual(result.ths.comments.map(item=>item.text),['离线同花顺讨论 offline_a','离线同花顺讨论 offline_b']);
+  assert.equal(task.handoffs,0);
+});
+
+test('THS hands off if a visible discussion opens platform sign-in', async () => {
+  const passport = 'https://passport.10jqka.com.cn/login';
+  const {result,page,task} = await replay({fail:()=>false,thsTargets:[passport]},
+    {...platforms,ths:{seeds:[thsFeed]}});
+  assert.equal(result.ths.status,'login_required');
+  assert.deepEqual(result.ths.comments,[]);
+  assert.deepEqual(page.thsOpened,[passport]);
+  assert.equal(task.handoffs,1);
+  assert.equal(task.finishes,0);
 });
 
 for (const status of ['login_required', 'captcha_required']) {

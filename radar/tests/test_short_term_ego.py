@@ -166,10 +166,10 @@ def replay_html():
     """Execute the shipped extractComments function in real Chromium, entirely offline."""
     from playwright.sync_api import sync_playwright
     reader = (RADAR / 'tools/short_term_collector/ego_reader.mjs').as_uri()
-    program = (f'import {{extractComments,discoverWorks,approvedHotAuthor,datedReview}} from {json.dumps(reader)};'
-               'process.stdout.write(JSON.stringify([extractComments,discoverWorks,approvedHotAuthor,datedReview]'
+    program = (f'import {{extractComments,discoverWorks,approvedHotAuthor,datedReview,thsDiscussionCards}} from {json.dumps(reader)};'
+               'process.stdout.write(JSON.stringify([extractComments,discoverWorks,approvedHotAuthor,datedReview,thsDiscussionCards]'
                '.map(f=>f.toString())))')
-    extractor, discovery, author_check, work_date_check = json.loads(subprocess.check_output(
+    extractor, discovery, author_check, work_date_check, ths_cards = json.loads(subprocess.check_output(
         ['node', '--input-type=module', '-e', program], encoding='utf-8'))
     raw = {}
     with sync_playwright() as pw:
@@ -199,6 +199,89 @@ def replay_html():
         assert result['counts'] == {'rows':2,'dated':2,'inWindow':1,'missingTimestamp':0,
             'beforeSessionDate':0,'beforeWindow':0,'afterWindow':1,'overlapsWindow':0}
         assert [comment['time'] for comment in result['comments']] == ['19:17']
+        ths_options = dict(platform='ths', date=str(DAY), now='2026-11-24T20:30:00+08:00',
+                           track='community')
+        page.set_content('''
+          <article class="common_post">
+            <div class="title title__normal">盘后讨论预览</div>
+            <span class="operate__time">11-24 18:01</span>
+            <div class="comments__item">
+              <span class="nickname">预览昵称</span>
+              <span class="comment__text--content">预览留言没有自己的评论时间</span>
+            </div>
+          </article>''')
+        result = page.evaluate('(' + extractor + ')', ths_options)
+        assert result['status'] == 'empty' and result['comments'] == []
+        assert result['counts']['rows'] == 0
+        page.set_content('''
+          <article>
+            <span class="operate__time">11-24 18:01</span>
+            <div class="discuss_card comment_list-card">
+              <div class="discuss_card__right">
+                <div class="content-contain"><div class="content"><div class="text">列表外的讨论卡片</div></div></div>
+                <span class="operate__time">11-24 16:50</span>
+              </div>
+            </div>
+            <section class="comment_domestic">
+              <div class="discuss_card comment_list-card">
+                <div class="discuss_card__right">
+                  <span class="nickname">详情昵称</span>
+                  <div class="content-contain">
+                    <span class="comment__text--content">嵌入回复没有自己的时间</span>
+                    <div class="content"><div class="text">@测试网名，盘后承接力度较强。</div></div>
+                  </div>
+                  <span class="operate__time">11-24 17:20</span>
+                </div>
+              </div>
+              <div class="discuss_card">
+                <div class="discuss_card__right">
+                  <div class="content-contain"><div class="content"><div class="text">父评论无独立时间</div></div></div>
+                </div>
+                <div class="discuss_card">
+                  <div class="discuss_card__right">
+                    <span class="nickname">子评论昵称</span>
+                    <div class="content-contain"><div class="content">
+                      <div class="text">子评论有自己的明确时间。</div>
+                    </div></div>
+                    <span class="operate__time">11-24 19:17</span>
+                  </div>
+                </div>
+              </div>
+              <div class="discuss_card" data-time="2026-11-24T19:22:00+08:00">
+                <div class="discuss_card__right">
+                  <div class="content-contain"><div class="content">
+                    <div class="text">这条留言只有卡片和主帖时间</div>
+                  </div></div>
+                </div>
+              </div>
+              <div class="discuss_card">
+                <div class="discuss_card__right">
+                  <div class="content-contain"><div class="content"><div class="text">前一日评论</div></div></div>
+                  <span class="operate__time">11-23 19:17</span>
+                </div>
+              </div>
+              <div class="discuss_card">
+                <div class="discuss_card__right">
+                  <div class="content-contain"><div class="content"><div class="text">超出窗口的评论</div></div></div>
+                  <span class="operate__time">11-24 20:16</span>
+                </div>
+              </div>
+              <div class="discuss_card">
+                <div class="discuss_card__right">
+                  <div class="content-contain"><span class="comment__text--content">只有无日期回复预览</span></div>
+                  <span class="operate__time">11-24 17:50</span>
+                </div>
+              </div>
+            </section>
+          </article>''')
+        result = page.evaluate('(' + extractor + ')', ths_options)
+        assert result['status'] == 'ok'
+        assert result['counts'] == {'rows':7,'dated':4,'inWindow':2,'missingTimestamp':2,
+            'beforeSessionDate':1,'beforeWindow':0,'afterWindow':1,'overlapsWindow':0}
+        assert result['comments'] == [
+            {'text':'匿名用户，盘后承接力度较强。','date':str(DAY),'time':'17:20','track':'community'},
+            {'text':'子评论有自己的明确时间。','date':str(DAY),'time':'19:17','track':'community'},
+        ]
         page.set_content(''.join(f'<div class="comment-item"><p class="comment-content">样本复盘讨论</p>{label}</div>'
             for label in ('', '<time>昨天 18:30</time>', '<time>今天 14:59</time>', '<time>今天 20:16</time>',
                           '<time>14分钟前</time>', '<time>今天 18:30</time>')))
@@ -207,6 +290,15 @@ def replay_html():
         assert result['counts'] == {'rows':6,'dated':5,'inWindow':1,'missingTimestamp':1,
             'beforeSessionDate':1,'beforeWindow':1,'afterWindow':1,'overlapsWindow':1}
         assert [comment['time'] for comment in result['comments']] == ['18:30']
+        titles = [
+            ('今天 20:59', True, ''), ('今天 16:09', True, ''),
+            ('今天 17:32', False, ''), ('昨天 17:04', True, ''), ('今天 15:10', True, 'hidden'),
+        ]
+        page.set_content(''.join(f'<div class="common_post" {hidden}><span class="user-introduce">{clock}</span>'
+                                 '<div class="title title__normal">同花顺讨论</div>'
+                                 + ('<p class="comments__item">不可直接采集的预览</p>' if preview else '')+'</div>'
+                                 for clock,preview,hidden in titles))
+        assert page.evaluate('('+ths_cards+')',dict(selector='.common_post .title.title__normal')) == [1,3,2,0]
         for platform, detail in (
                 ('dy', '<div class="video-info-detail"><h1>盘后复盘样本</h1>{}</div>'),
                 ('xhs', '<div id="noteContainer"><h1 id="detail-title">盘后复盘样本</h1>'

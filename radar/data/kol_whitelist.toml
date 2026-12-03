@@ -8,7 +8,7 @@ seeds = ["https://guba.eastmoney.com/list,zssh000001.html"]
 seeds = ["https://xueqiu.com/S/SH000001"]
 
 [platforms.ths]
-seeds = ["https://t.10jqka.com.cn/"]
+seeds = ["https://t.10jqka.com.cn/m/guba/1A0001/"]
 
 [platforms.dy]
 kol = []

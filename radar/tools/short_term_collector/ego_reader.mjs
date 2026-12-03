@@ -10,12 +10,16 @@ const LIMIT_PER_TRACK = 2;
 const MAX_COMMENTS = 20;
 const COMMENT_COUNTS = ['rows','dated','inWindow','missingTimestamp','beforeSessionDate',
   'beforeWindow','afterWindow','overlapsWindow'];
+const THS_FEED = 'https://t.10jqka.com.cn/m/guba/1A0001/';
+const THS_ARTICLE = 'https://mp.10jqka.com.cn/lgt/article_detail/index.html';
+const THS_TITLES = '.common_post .title.title__normal';
 
 function safeUrl(platform, address) {
   try {
     const url = new URL(address);
+    const thsArticle = platform === 'ths' && url.origin+url.pathname===THS_ARTICLE;
     return url.protocol === 'https:' && !url.username && !url.password && !url.port &&
-      HOSTS[platform].includes(url.hostname) ? url : null;
+      (HOSTS[platform].includes(url.hostname) || thsArticle) ? url : null;
   } catch {
     return null;
   }
@@ -30,8 +34,9 @@ export function extractComments({platform, date, now = Date.now(), track = 'comm
     xq: ['.comment__item,.comment-item', '.comment__item__main > p,.comment__item__text,.comment__text,.comment-content',
       'time,.comment__item__main__hd > .time,.comment__item__time,.comment__time,.comment__item__info .time',
       '.comment__item__like,.like-count'],
-    ths: ['.comment-item,.comment_item,.reply-item,.cmt-item', '.comment-content,.reply-content,.cmt-text,.comment_text',
-      'time,.comment-time,.cmt-time,.reply-time', '.like-count,.praise-count'],
+    ths: ['.comment-item,.comment_item,.reply-item,.cmt-item,.comment_domestic .discuss_card',
+      '.comment-content,.reply-content,.cmt-text,.comment_text,.discuss_card__right > .content-contain .content > .text',
+      'time,.comment-time,.cmt-time,.reply-time,.operate__time', '.like-count,.praise-count,.operate__likes'],
     dy: ['[data-e2e="comment-level-1"],[data-e2e="comment-level-2"],[data-e2e="comment-item"]',
       '[data-e2e="comment-content"],.comment-content,[class*="commentText"]',
       'time,[data-e2e="comment-time"],.comment-time,[class*="commentTime"]',
@@ -225,6 +230,21 @@ export function approvedHotAuthor({platform,authors}) {
   });
 }
 
+export function thsDiscussionCards({selector, readyOnly = false, position = 0}) {
+  const visible = node => node.getClientRects().length && !node.closest('[hidden],[aria-hidden="true"]') &&
+    getComputedStyle(node).visibility !== 'hidden';
+  // A preview indicates readable discussion, but only dates in the detail count.
+  const cards = [...document.querySelectorAll(selector)].flatMap((title,index) => {
+    if (!visible(title)) return [];
+    const card = title.closest('.common_post');
+    const clock = card.querySelector('.user-introduce')?.innerText.trim().match(/^今天\s*(\d{2}:\d{2})(?!\d)/u)?.[1];
+    const preview = [...card.querySelectorAll('.comments__item')].some(visible);
+    return [{index,priority:clock && clock > '20:15' ? 2 : preview ? 0 : 1}];
+  });
+  cards.sort((a,b)=>a.priority-b.priority);
+  return readyOnly ? cards.length > position : cards.slice(0,6).map(card=>card.index);
+}
+
 // Return public paths, or locate a previously selected path in the current DOM.
 // The browser follows the displayed anchor with its own query string.
 export function discoverWorks({platform, track, readyOnly = false, targetPath = null, date, now = Date.now()}) {
@@ -403,7 +423,7 @@ async function readPlatform(task, page, platform, spec, date) {
     }
     return payload.comments.length;
   }
-  async function readWork(track, discovered=false) {
+  async function readWork(track, discovered=false, thsMobile=false) {
     const panel = platform === 'dy' ? '[data-e2e="video-player-comment"]' : '[aria-label="展开评论"]';
     if (track !== 'community') {
       await sample(track,false);
@@ -433,10 +453,11 @@ async function readPlatform(task, page, platform, spec, date) {
           '[data-e2e="comment-level-1"],.comment-item,.reply_item,.comment__item');
       },panel);
       if (open) await active.click(panel,{label:'查看作品评论',timeout:budget(2500)});
-      const commentTimeout = discovered && (platform === 'xq' || platform === 'em') ? 6500 : 1800;
+      const commentTimeout = discovered && (platform === 'xq' || platform === 'em' || thsMobile) ? 6500 : 1800;
       try {
         await active.waitForFunction(()=>Boolean(document.querySelector(
-          '.reply_item,.reply-item,.comment__item,.comment-item,.cmt-item,[data-e2e="comment-level-1"],[role="dialog"]'
+          '.reply_item,.reply-item,.comment__item,.comment-item,.comment_item,.cmt-item,.comment_domestic .discuss_card,'+
+          '[data-e2e="comment-level-1"],[role="dialog"]'
         )),undefined,{timeout:budget(commentTimeout)});
       } catch (err) { if (controlError(err)) throw err; }
       count = await sample(track);
@@ -446,6 +467,7 @@ async function readPlatform(task, page, platform, spec, date) {
   for (const [track, urls] of Object.entries(requested)) {
     let matched = 0, worksRead = 0, failed = false, expired = false;
     const xueqiuWorks = new Set();
+    const thsWorks = new Set();
     const attemptedSocialWorks = new Set();
     if (!urls.length) { trackStatus[track]='unconfigured'; continue; }
     deadline=Date.now()+(track === 'community' ? 36000 : 26000);
@@ -459,6 +481,7 @@ async function readPlatform(task, page, platform, spec, date) {
         // Give the next approved seed a chance before retrying a dead one.
         const finalSeed = seedIndex === seeds.length - 1;
         await go(seed, finalSeed, track === 'community' && finalSeed ? 20000 : 8500);
+        const thsMobile = platform === 'ths' && seed === THS_FEED && await active.url() === THS_FEED;
         if (platform === 'xq') {
           const path = new URL(await active.url()).pathname.replace(/\/$/, '');
           if (/^\/\d+\/\d+$/.test(path)) {
@@ -472,24 +495,26 @@ async function readPlatform(task, page, platform, spec, date) {
             continue;
           }
         }
-        if (track === 'community') {
+        if (track === 'community' && !thsMobile) {
           const direct = await readWork(track);
           if (direct) { matched+=direct; continue; }
         } else {
           // Check blocking UI without treating any feed-level commentary as a sample.
           await sample(track,false);
         }
-        let links = await active.evaluate(discoverWorks,{platform,track,date});
+        const discovery = thsMobile ? thsDiscussionCards : discoverWorks;
+        const discoveryArgs = thsMobile ? {selector:THS_TITLES} : {platform,track,date};
+        let links = await active.evaluate(discovery,discoveryArgs);
         if (!links.length) {
           // A community list can populate well after the document commits.
           // Keep time for the next seed except on the final community attempt.
           const linkTimeout = track === 'community' && finalSeed ? 22000 : 6500;
           try {
-            await active.waitForFunction(discoverWorks,{platform,track,readyOnly:true},
+            await active.waitForFunction(discovery,{...discoveryArgs,readyOnly:true},
               {timeout:budget(linkTimeout)});
           } catch (err) { if (controlError(err) || !timedOut(err)) throw err; }
           await sample(track,false);
-          links = await active.evaluate(discoverWorks,{platform,track,date});
+          links = await active.evaluate(discovery,discoveryArgs);
         }
         detail.links=Math.max(detail.links, links.length);
         if(links.length>=6)truncated=true;
@@ -502,7 +527,40 @@ async function readPlatform(task, page, platform, spec, date) {
           if (xueqiuPath && xueqiuWorks.has(xueqiuPath)) continue;
           let preserve=false;
           try {
-            if (communityBase) {
+            if (thsMobile) {
+              let titleIndex = listedPath;
+              if (index) {
+                active = page;
+                await go(seed,false);
+                await sample(track,false);
+                if (await active.url() !== THS_FEED) throw Error('work_feed_changed');
+                detail.stage='work_link';
+                await active.waitForFunction(thsDiscussionCards,{selector:THS_TITLES,readyOnly:true,position:index},
+                  {timeout:budget(6500)});
+                titleIndex = (await active.evaluate(thsDiscussionCards,{selector:THS_TITLES}))[index];
+              }
+              if (!Number.isInteger(titleIndex)) throw Error('work_link_missing');
+              detail.stage='work_navigation';
+              const receipt = await active.click('loc=css:'+THS_TITLES+' >> nth='+titleIndex,
+                {label:'打开同花顺讨论',timeout:budget(2800)});
+              if (receipt?.popups?.length) active=task.page(receipt.popups[0].label);
+              checkDestination(platform,await active.url());
+              try {
+                await active.waitForFunction(article=>location.origin+location.pathname===article,
+                  THS_ARTICLE,{timeout:budget(3200)});
+              } catch (error) {
+                if (controlError(error)) throw error;
+                await sample(track,false);
+                throw error;
+              }
+              const url = new URL(await active.url());
+              checkDestination(platform,url.href);
+              const workIds = url.searchParams.getAll('contentId');
+              if (url.origin+url.pathname !== THS_ARTICLE || workIds.length !== 1 ||
+                  !/^[\w-]{1,80}$/.test(workIds[0])) throw Error('work_identity_missing');
+              if (thsWorks.has(workIds[0])) continue;
+              thsWorks.add(workIds[0]);
+            } else if (communityBase) {
               const work = safeUrl(platform, new URL(path, communityBase).href);
               if (!work) throw Error('off_platform');
               active = page;
@@ -547,15 +605,17 @@ async function readPlatform(task, page, platform, spec, date) {
                 label:'打开复盘讨论',timeout:budget(2800)});
               if (receipt?.popups?.length) active=task.page(receipt.popups[0].label);
             }
-            checkDestination(platform,await active.url());
-            const id = path.split('/').filter(Boolean).pop();
-            await active.waitForFunction(({path,id}) => location.pathname === path ||
-              location.pathname.endsWith('/'+id) || new URLSearchParams(location.search).get('modal_id') === id,
-              {path,id},{timeout:budget(3200)});
-            checkDestination(platform,await active.url());
+            if (!thsMobile) {
+              checkDestination(platform,await active.url());
+              const id = path.split('/').filter(Boolean).pop();
+              await active.waitForFunction(({path,id}) => location.pathname === path ||
+                location.pathname.endsWith('/'+id) || new URLSearchParams(location.search).get('modal_id') === id,
+                {path,id},{timeout:budget(3200)});
+              checkDestination(platform,await active.url());
+            }
             detail.works++;
             if (xueqiuPath) xueqiuWorks.add(xueqiuPath);
-            const found = await readWork(track,true);
+            const found = await readWork(track,true,thsMobile);
             matched += found;
             if (found) worksRead++;
           } catch(err) {
