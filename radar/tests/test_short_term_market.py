@@ -228,13 +228,22 @@ class MarketTests(unittest.TestCase):
                              {('eastmoney_trends2','eastmoney_previous_close','1m')})
             self.assertEqual(len(points),6)
             self.assertEqual(result[0]['spark'],[98.5,99,99.5,100,99])
+            self.assertEqual({r['code']:r['price'] for r in result},closes)
             self.assertAlmostEqual(result[-1]['fiveDayReturn'],101/98-1)
             self.assertTrue(all((r['amount'],r['netFlow'])==(6060,-1234) for r in result))
             mismatched = [dict(code='BK0001',name='错误收益',pct=.85)]
             changed,points = market.em_board_details(http,mismatched,DAY,attempt)
             self.assertNotIn('spark',changed[0])
             self.assertNotIn('amount',changed[0])
+            self.assertNotIn('price',changed[0])
             self.assertEqual(points,[])
+        daily = [f'{PREVIOUS},100,100',f'{DAY},100,99']
+        for code,bars in [('BK0001',daily[:1]),('BK9999',daily)]:
+            with self.subTest(code=code,bars=bars), patch.object(http,'get_json',return_value={
+                    'data':dict(code=code,klines=bars)}):
+                row = dict(code='BK0001',name='样本',date=str(DAY),pct=-.01,netFlow=0)
+                market.em_board_details(http,[row],DAY,attempt)
+                self.assertNotIn('price',row)
         for code,klines in [('BK9999',[f'{DAY},-10,0,0,-9,-1']),
                             ('BK0001',[f'{PREVIOUS},-10,0,0,-9,-1']),
                             ('BK0001',[f'{DAY},-10,0,0,20,100'])]:

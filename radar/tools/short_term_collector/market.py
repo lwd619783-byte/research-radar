@@ -548,6 +548,8 @@ def em_board_details(http, rows, day, attempt):
                 pct = reported_pct if reported_pct is not None else 100*(close/prior-1)
                 if abs(pct-100*row['pct']) > 0.02:
                     raise ValueError('board_daily_return_mismatch')
+                if row.get('price') is None:
+                    row['price'] = close
                 if amount is not None and amount >= 0 and row.get('amount') is None:
                     row['amount'] = amount
                 if all(k in bars for k in keys[-5:]):
