@@ -30,6 +30,33 @@ class ShortTermCollectorTests(unittest.TestCase):
         return collector.assemble(raw or self.fixture['market'], self.fixture['radar'], previous,
                                   self.day, self.clock, offline=True)
 
+    def test_observe_keeps_industry_calendar_horizon_and_counts_displayed_sources(self):
+        eastmoney = '东方财富会议日历'
+        ths = '同花顺投资日历'
+        notion = 'Notion 催化事件日历'
+        calendar = {
+            eastmoney: dict(status='forward_events', inputRows=3, datedRows=3, firstObservedDate='2026-11-24',
+                            lastObservedDate='2027-01-08', forwardDatedRows=3, eligibleForwardRows=1,
+                            queryStart='2026-11-24', queryEnd='2027-01-08', pagesRead=1, reportedPages=1,
+                            paginationComplete=True),
+            ths: dict(status='forward_events', inputRows=4, datedRows=4, firstObservedDate='2026-11-23',
+                      lastObservedDate='2026-11-27', forwardDatedRows=3, eligibleForwardRows=2),
+        }
+        raw = {'date': str(self.day), 'industryCalendarCoverage': copy.deepcopy(calendar), 'events': [
+            {'id': 'shared', 'source': eastmoney}, {'id': 'shared', 'source': ths},
+            {'id': 'ths-event', 'source': ths},
+        ]}
+        day = {'date': str(self.day), 'industries': {'up': []}, 'concepts': {'up': []}}
+        result = {'days': [day], 'meta': {'isStale': False}, 'catalysts': [
+            {'id': 'shared', 'source': notion}, {'id': 'ths-event', 'source': ths},
+        ]}
+
+        observed = collector.observe(raw, result)
+
+        self.assertEqual(observed['industryCalendarCoverage'], calendar)
+        self.assertEqual(observed['catalystSourceRows'], {notion: 1, ths: 1})
+        self.assertEqual(observed['catalystRows'], 2)
+
     def test_receipt_reads_pinned_linked_worktree_when_git_declines(self):
         root = Path(self.tmp.name)
         checkout = root / 'shadow checkout'

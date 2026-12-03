@@ -46,10 +46,11 @@ def as_date(value):
         return None
 
 
-def em_rows(http, report, filters, sort, order='1', *, columns='ALL'):
+def em_rows(http, report, filters, sort, order='1', *, columns='ALL', pagination=None):
     query = dict(reportName=report, filter=filters, columns=columns, sortColumns=sort,
                  sortTypes=order, pageSize=500, source='WEB', client='WEB')
     rows = []
+    expected, observed_pages, consistent, received = None, set(), True, 0
     for page in range(1, 13):
         payload = http.get_json(EM, {**query, 'pageNumber': page})
         if not isinstance(payload, dict) or payload.get('success') is False:
@@ -57,8 +58,25 @@ def em_rows(http, report, filters, sort, order='1', *, columns='ALL'):
         result = payload.get('result')
         if not isinstance(result, dict) or not isinstance(result.get('data'), list):
             raise ValueError('invalid report')
-        rows.extend(row for row in result['data'] if isinstance(row, dict))
-        if page >= int(result['pages']):
+        data = result['data']
+        rows.extend(row for row in data if isinstance(row, dict))
+        total = int(result['pages'])
+        if pagination is not None:
+            if expected is None:
+                expected = total
+            page_rows = sorted(json.dumps(row, sort_keys=True) for row in data)
+            page_digest = hashlib.sha256('\n'.join(page_rows).encode()).digest()
+            received += len(data)
+            consistent = (consistent and type(result['pages']) is int and total == expected and total >= 0
+                          and all(isinstance(row, dict) for row in data)
+                          and len(data) <= query['pageSize']
+                          and (total > 0 or not data) and (page >= total or bool(data))
+                          and (not data or page_digest not in observed_pages))
+            observed_pages.add(page_digest)
+        if page >= total:
+            if pagination is not None:
+                pagination.update(inputRows=received, pagesRead=page, reportedPages=expected,
+                                  paginationComplete=consistent and page == max(1, expected))
             return rows
     raise ValueError('incomplete paginated report')
 
@@ -351,11 +369,14 @@ class THSCalendar(HTMLParser):
         self.cell = None
         self.cells = []
         self.rows = []
+        self.input_rows = 0
+        self.dates = []
         self.when = None
 
     def handle_starttag(self, tag, attrs):
         if tag == 'table':
             self.active = 'tzrl' in dict(attrs).get('class', '').split()
+            self.when = None
         elif self.active and tag == 'tr':
             self.cells = []
         elif self.active and tag == 'td':
@@ -378,28 +399,62 @@ class THSCalendar(HTMLParser):
             if len(cells) == 3:
                 self.when = as_date(cells[0])
                 cells = cells[1:]
-            if self.when and len(cells) == 2 and CONFERENCE.search(cells[0]):
-                self.rows.append((self.when, cells[0], cells[1]))
+            if len(cells) == 2 and cells[0]:
+                self.input_rows += 1
+                if self.when:
+                    self.dates.append(self.when)
+                    if CONFERENCE.search(cells[0]):
+                        self.rows.append((self.when, cells[0], cells[1]))
 
 
-def ths_events(day, http):
+def calendar_coverage(day, input_rows, dates, candidates):
+    end = day + timedelta(days=CATALYST_WINDOW_DAYS)
+    forward_rows = sum(day <= when <= end for when in dates)
+    eligible = sum(row['when'] is not None and day <= row['when'] <= end for row in candidates)
+    first, last = min(dates, default=None), max(dates, default=None)
+    if last is None:
+        status = 'no_dated_evidence'
+    elif last < day:
+        status = 'past_only'
+    elif eligible:
+        status = 'forward_events'
+    else:
+        status = 'no_forward_evidence'
+    return dict(status=status, inputRows=input_rows, datedRows=len(dates),
+                firstObservedDate=first.isoformat() if first else None,
+                lastObservedDate=last.isoformat() if last else None,
+                forwardDatedRows=forward_rows, eligibleForwardRows=eligible)
+
+
+def ths_events(day, http, *, coverage=None):
     parser = THSCalendar()
     source = http.get_text(THS, encoding='gb18030', headers={'Referer': 'https://www.10jqka.com.cn/'})
     if '投资日历' not in source or 'tzrl' not in source:
         raise ValueError('calendar unavailable')
     parser.feed(source)
-    return [dict(when=d, title=t, mapping=m, focus='', category='industry',
-                 stars=3, source='同花顺投资日历') for d, t, m in parser.rows]
+    events = [dict(when=d, title=t, mapping=m, focus='', category='industry',
+                   stars=3, source='同花顺投资日历') for d, t, m in parser.rows]
+    if coverage is not None:
+        coverage.update(calendar_coverage(day, parser.input_rows, parser.dates, events))
+    return events
 
 
-def em_events(day, http):
+def em_events(day, http, *, coverage=None):
     end = day + timedelta(days=CATALYST_WINDOW_DAYS)
+    pagination = {} if coverage is not None else None
     rows = em_rows(http, 'RPT_CPH_FECALENDAR',
-        f"(STD_TYPE_CODE=\"1\")(START_DATE>='{day}')(START_DATE<='{end}')", 'START_DATE')
-    return [dict(when=as_date(r.get('START_DATE')), end=as_date(r.get('END_DATE')), title=text(r['FE_NAME']),
+        f"(STD_TYPE_CODE=\"1\")(START_DATE>='{day}')(START_DATE<='{end}')", 'START_DATE', pagination=pagination)
+    events = [dict(when=as_date(r.get('START_DATE')), end=as_date(r.get('END_DATE')), title=text(r['FE_NAME']),
                  focus=text(r.get('CONTENT'))[:120], mapping='', category='industry',
                  stars=3, source='东方财富会议日历') for r in rows
             if str(r.get('STD_TYPE_CODE')) == '1' and CONFERENCE.search(text(r.get('FE_NAME')) + text(r.get('FE_TYPE')))]
+    if coverage is not None:
+        dates = [when for row in rows if (when := as_date(row.get('START_DATE'))) is not None]
+        coverage.update(calendar_coverage(day, pagination['inputRows'], dates, events),
+                        queryStart=day.isoformat(), queryEnd=end.isoformat(),
+                        pagesRead=pagination['pagesRead'], reportedPages=pagination['reportedPages'],
+                        paginationComplete=pagination['paginationComplete'])
+    return events
 
 
 async def _jin10_mcp(token):
@@ -453,21 +508,7 @@ def jin10_events(day, http, *, coverage=None):
         events.append(dict(when=moment.date(), title=title, mapping='宏观流动性', category='macro',
                            stars=stars, focus=moment.strftime('北京时间 %Y-%m-%d %H:%M 公布'), source='金十财经日历'))
     if coverage is not None:
-        end = day + timedelta(days=CATALYST_WINDOW_DAYS)
-        forward_rows = sum(day <= row['when'] <= end for row in events)
-        first, last = min(dates, default=None), max(dates, default=None)
-        if not last:
-            status = 'no_dated_evidence'
-        elif last < day:
-            status = 'past_only'
-        elif forward_rows:
-            status = 'forward_events'
-        else:
-            status = 'no_forward_evidence'
-        coverage.update(status=status, inputRows=len(payload['data']), datedRows=len(dates),
-                        firstObservedDate=first.isoformat() if first else None,
-                        lastObservedDate=last.isoformat() if last else None,
-                        eligibleForwardRows=forward_rows)
+        coverage.update(calendar_coverage(day, len(payload['data']), dates, events))
     return events
 
 
@@ -559,10 +600,14 @@ def collect_events(day, market, http):
     mines.extend(disclosure_items)
     warnings.extend(disclosure_warnings)
     raw = []
-    for name, read in (('东财会议', em_events), ('同花顺日历', ths_events)):
-        raw.extend(attempt(name, lambda: read(day, http), []))
-    coverage = dict(status='unavailable', inputRows=None, datedRows=None,
-                    firstObservedDate=None, lastObservedDate=None, eligibleForwardRows=None)
+    industry_coverage = {}
+    unavailable = dict(status='unavailable', inputRows=None, datedRows=None, firstObservedDate=None,
+                       lastObservedDate=None, forwardDatedRows=None, eligibleForwardRows=None)
+    for source, name, read in (('东方财富会议日历', '东财会议', em_events),
+                               ('同花顺投资日历', '同花顺日历', ths_events)):
+        observed = industry_coverage[source] = unavailable.copy()
+        raw.extend(attempt(name, lambda: read(day, http, coverage=observed), []))
+    coverage = unavailable.copy()
     raw.extend(attempt('金十日历', lambda: jin10_events(day, http, coverage=coverage), []))
     coverage_warning = {
         'past_only': '金十日历输入日期均早于目标日，前瞻日程待核',
@@ -572,4 +617,5 @@ def collect_events(day, market, http):
     if coverage_warning:
         warnings.append(coverage_warning)
     return dict(dragonTiger=lhb, mines=mines[:128], events=catalysts(day, raw, market)[:128],
-                warnings=list(dict.fromkeys(warnings)), jin10Coverage=coverage)
+                warnings=list(dict.fromkeys(warnings)), jin10Coverage=coverage,
+                industryCalendarCoverage=industry_coverage)

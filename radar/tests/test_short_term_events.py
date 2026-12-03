@@ -345,7 +345,12 @@ class EventTests(unittest.TestCase):
         self.assertIn('龙虎榜暂缺', result['warnings'])
         self.assertIn('金十日历暂缺', result['warnings'])
         self.assertEqual(result['jin10Coverage'], dict(status='unavailable', inputRows=None,
-            datedRows=None, firstObservedDate=None, lastObservedDate=None, eligibleForwardRows=None))
+            datedRows=None, firstObservedDate=None, lastObservedDate=None,
+            forwardDatedRows=None, eligibleForwardRows=None))
+        coverage = result['industryCalendarCoverage']
+        self.assertEqual(coverage['东方财富会议日历']['status'], 'unavailable')
+        self.assertIsNone(coverage['东方财富会议日历']['forwardDatedRows'])
+        self.assertEqual(coverage['同花顺投资日历']['eligibleForwardRows'], 2)
         self.assertEqual(len(result['events']), 2)
         self.assertEqual(len(result['mines']), 2)
 
@@ -359,6 +364,50 @@ class EventTests(unittest.TestCase):
         self.assertEqual([r['name'] for r in rows], ['first', 'second'])
         self.assertEqual(call.call_args_list[1].args[1]['pageNumber'], 2)
         self.assertEqual(call.call_args_list[1].args[1]['filter'], 'cutoff')
+
+    def test_em_calendar_distinguishes_requested_horizon_from_observed_pages(self):
+        def row(start, title):
+            return dict(START_DATE=start, STD_TYPE_CODE='1', FE_NAME=title, FE_TYPE='产业事项')
+
+        first = [row('2026-11-26', '电力设备论坛'), row('2026-12-11', '数据披露')]
+        second = [row('2026-12-22', '统计维护')]
+        for last_pages, complete in ((2, True), (1, False)):
+            with self.subTest(last_pages=last_pages):
+                http = FakeSources()
+                pages = [dict(success=True, result=dict(pages=2, data=first)),
+                         dict(success=True, result=dict(pages=last_pages, data=second))]
+                coverage = {}
+                with patch.object(http, 'get_json', side_effect=pages) as fetch:
+                    rows = events.em_events(DAY, http, coverage=coverage)
+                self.assertEqual([r['title'] for r in rows], ['电力设备论坛'])
+                self.assertEqual(coverage['status'], 'forward_events')
+                self.assertEqual([c.args[1]['pageNumber'] for c in fetch.call_args_list], [1, 2])
+                self.assertEqual(coverage['queryStart'], '2026-11-24')
+                self.assertEqual(coverage['queryEnd'], '2027-01-08')
+                self.assertEqual((coverage['firstObservedDate'], coverage['lastObservedDate']),
+                                 ('2026-11-26', '2026-12-22'))
+                self.assertEqual((coverage['inputRows'], coverage['datedRows'], coverage['forwardDatedRows'],
+                                  coverage['eligibleForwardRows']), (3, 3, 3, 1))
+                self.assertEqual((coverage['reportedPages'], coverage['pagesRead']), (2, 2))
+                self.assertIs(coverage['paginationComplete'], complete)
+
+    def test_ths_calendar_observes_dated_nonconferences_without_claiming_events(self):
+        html = """投资日历<table class="tzrl">
+        <tr><td>2026-11-23</td><td>季报披露</td><td>银行</td></tr>
+        <tr><td rowspan="3">2026-11-26<br>星期四</td><td>业绩披露</td><td>电子</td></tr>
+        <tr><td colspan="2">点评：关注论坛进展</td></tr>
+        <tr><td>限售股流通</td><td>传媒</td></tr>
+        <tr><td>2026-12-03</td><td>月度销量</td><td>汽车</td></tr></table>"""
+        http = FakeSources()
+        coverage = {}
+        with patch.object(http, 'get_text', return_value=html):
+            rows = events.ths_events(DAY, http, coverage=coverage)
+        self.assertEqual(rows, [])
+        self.assertEqual(coverage['status'], 'no_forward_evidence')
+        self.assertEqual((coverage['firstObservedDate'], coverage['lastObservedDate']),
+                         ('2026-11-23', '2026-12-03'))
+        self.assertEqual((coverage['inputRows'], coverage['datedRows'], coverage['forwardDatedRows'],
+                          coverage['eligibleForwardRows']), (4, 4, 3, 0))
 
     def test_mcp_token_uses_official_calendar_only(self):
         async def fake_mcp(token):
@@ -383,7 +432,7 @@ class EventTests(unittest.TestCase):
                 result = self.collect_calendar(date(2026, 11, day), rows)
                 self.assertEqual(result['jin10Coverage'], dict(status=status, inputRows=2,
                     datedRows=2, firstObservedDate='2026-11-23', lastObservedDate='2026-11-26',
-                    eligibleForwardRows=0))
+                    forwardDatedRows=1 if day == 26 else 0, eligibleForwardRows=0))
                 self.assertTrue(any(warning in line for line in result['warnings']))
                 self.assertFalse(any(e['category'] == 'macro' for e in result['events']))
 
@@ -398,7 +447,7 @@ class EventTests(unittest.TestCase):
         result = self.collect_calendar(DAY, rows)
         self.assertEqual(result['jin10Coverage'], dict(status='forward_events', inputRows=7,
             datedRows=6, firstObservedDate='2026-11-22', lastObservedDate='2027-01-09',
-            eligibleForwardRows=2))
+            forwardDatedRows=4, eligibleForwardRows=2))
         self.assertEqual([e['title'] for e in result['events'] if e['category'] == 'macro'],
                          ['中国定稿之后', '美国窗口末日'])
         self.assertFalse(any('金十' in line for line in result['warnings']))
@@ -413,5 +462,6 @@ class EventTests(unittest.TestCase):
                 result = self.collect_calendar(DAY, rows)
                 coverage = result['jin10Coverage']
                 self.assertEqual((coverage['status'], coverage['inputRows'], coverage['datedRows'],
-                                  coverage['eligibleForwardRows']), (status, len(rows), dated, 0))
+                                  coverage['forwardDatedRows'], coverage['eligibleForwardRows']),
+                                 (status, len(rows), dated, dated, 0))
                 self.assertTrue(any('金十日历本次输入' in line for line in result['warnings']))

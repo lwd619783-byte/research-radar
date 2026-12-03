@@ -460,6 +460,7 @@ def observe(raw, result=None):
         'dragonTigerRows': len(raw.get('dragonTiger', {}).get('items') or []),
         'riskRows': len(raw.get('mines') or []), 'catalystRows': len(events),
         'catalystSourceRows': dict(sorted(Counter(event.get('source') or '未标来源' for event in events).items())),
+        'industryCalendarCoverage': raw.get('industryCalendarCoverage', {}),
         'jin10Coverage': raw.get('jin10Coverage', {}),
         'anchorsCompared': len(row.get('yesterdayReconcile', {}).get('items', [])), 'egoCoverage': sentiment.get('coverage', 'missing'),
         'egoSamples': sentiment.get('sampleCount', 0), 'egoPlatforms': sentiment.get('platformStatus', {}),
