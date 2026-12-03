@@ -206,15 +206,17 @@ def wait_until(day, target):
         sleeper.sleep(min(left, 30))
 
 
-def gather_local(day, radar_path, http):
+def gather_local(day, radar_path, http, *, prior_market=None, prior_radar=None):
     from short_term_collector.events import collect_events
     from short_term_collector.market import collect_market
+    radar = prior_radar
+    if not radar:
+        try:
+            radar = read_radar(radar_path, day, http)
+        except Exception:
+            radar = {}
     try:
-        radar = read_radar(radar_path, day, http)
-    except Exception:
-        radar = {}
-    try:
-        raw = collect_market(day, radar, http)
+        raw = collect_market(day, radar, http, prior_market=prior_market)
     except Exception:
         raw = {'date': day.isoformat(), 'stocks': [], 'warnings': ['market_unavailable']}
     warnings = list(raw.get('warnings') or [])
@@ -541,16 +543,19 @@ def run_session(args, day, offline, fixture, http, path, preview, receipt, phase
             receipt['hardInitialCoverage'] = {'datedStocks': len(quoted), 'marketComplete': complete,
                                                'warnings': raw.get('warnings', [])}
             phase('hardFinishedAt')
-            if args.evening and not quoted and now_bj().time() < time(19,40):
+            hard_retry_cutoff = datetime.combine(day, time(19,40), BJ)
+            if args.evening and not quoted and now_bj() < hard_retry_cutoff:
                 sleeper.sleep(60)
-                phase('hardRetryStartedAt')
-                retried, revision = gather_local(day, args.radar_data, http)
-                quoted, complete = dated_stock_quotes(retried, day)
-                receipt['hardRetryCoverage'] = {'datedStocks': len(quoted), 'marketComplete': complete,
-                                                 'warnings': retried.get('warnings', [])}
-                if quoted:
-                    raw, radar = retried, revision
-                phase('hardRetryFinishedAt')
+                if now_bj() < hard_retry_cutoff:
+                    phase('hardRetryStartedAt')
+                    retried, revision = gather_local(day, args.radar_data, http, prior_market=raw, prior_radar=radar)
+                    quoted, complete = dated_stock_quotes(retried, day)
+                    receipt['hardRetryCoverage'] = {'datedStocks': len(quoted), 'marketComplete': complete,
+                                                     'warnings': retried.get('warnings', []),
+                                                     'reused': retried.get('priorObservationsReused', {})}
+                    if quoted:
+                        raw, radar = retried, revision
+                    phase('hardRetryFinishedAt')
         if args.evening:
             board_cutoff = datetime.combine(day, BOARD_RETRY_CUTOFF, BJ)
             raw = retry_board_slot(day,raw,http,BOARD_RETRY_TIME,board_cutoff,'boardRetry',receipt,phase)

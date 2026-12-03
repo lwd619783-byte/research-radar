@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from html.parser import HTMLParser
@@ -1090,7 +1091,18 @@ def retry_missing_boards(day, raw, http, *, can_read=None):
     return revised
 
 
-def collect_market(day, radar, http):
+def _prior_market_points(earlier, day):
+    eligible = [p for p in earlier.get('intraday') or [] if isinstance(p, dict) and p.get('date') == day.isoformat()
+                and p.get('time') in TARGET_TIMES and type(p.get('pct')) in (int, float)
+                and math.isfinite(p['pct']) and (p['time'] != '09:25' or p.get('auctionConfirmed') is True)]
+    occurrences = Counter((p.get('code'), p.get('name'), p['time']) for p in eligible)
+    return [p.copy() for p in eligible if occurrences[p.get('code'), p.get('name'), p['time']] == 1]
+
+
+def collect_market(day, radar, http, *, prior_market=None):
+    earlier = prior_market if prior_market and prior_market.get('date') == day.isoformat() else {}
+    prior_points = _prior_market_points(earlier, day)
+    reused_indices = 0
     warnings = set()
     started = datetime.now(BJ)
     sentiment_at = started.replace(hour=20, minute=15, second=0, microsecond=0)
@@ -1195,29 +1207,50 @@ def collect_market(day, radar, http):
                           lambda sym:attempt('stock_history_missing', lambda:daily_series(tdx, http, sym, day), []))
         intraday = []
         for name, slug in [('上证指数','sh000001'), ('创业板指','sz399006')]:
-            pts = attempt('tdx_index_missing', lambda:index_points(tdx, day, name, slug[2:]), []) if tdx else []
+            pts = [p for p in prior_points if p.get('code') is None and p.get('name') == name]
+            reused_indices += len(pts)
             times = {p['time'] for p in pts}
-            secid = ('1.' if slug.startswith('sh') else '0.') + slug[2:]
-            auction = attempt('auction_0925_missing',lambda:em_session_points(http,secid,name,day),[])
-            pts.extend(p for p in auction if p['time'] not in times)
-            times.update(p['time'] for p in auction)
+            if tdx and not BOARD_CLOSE_TIMES <= times:
+                tdx_points = attempt('tdx_index_missing', lambda:index_points(tdx, day, name, slug[2:]), [])
+                pts.extend(p for p in tdx_points if p['time'] not in times)
+                times.update(p['time'] for p in tdx_points)
+            if '09:25' not in times or not BOARD_CLOSE_TIMES <= times:
+                secid = ('1.' if slug.startswith('sh') else '0.') + slug[2:]
+                warning = 'index_intraday_missing' if '09:25' in times else 'auction_0925_missing'
+                eastmoney_points = attempt(warning, lambda:em_session_points(http,secid,name,day), [])
+                pts.extend(p for p in eastmoney_points if p['time'] not in times)
+                times.update(p['time'] for p in eastmoney_points)
             if '09:25' not in times:
                 warnings.add('auction_0925_missing')
-            if not {'10:30','13:30','15:00'} <= times:
+            if not BOARD_CLOSE_TIMES <= times:
                 fallback = attempt('index_intraday_missing', lambda:tencent_index_points(http, day, name, slug), [])
                 pts.extend(p for p in fallback if p['time'] not in times)
-            if not {'10:30','13:30','15:00'} <= {p['time'] for p in pts}:
+            if not BOARD_CLOSE_TIMES <= {p['time'] for p in pts}:
                 warnings.add('index_intraday_missing')
             intraday.extend(pts)
     finally:
         if tdx is not None:
             attempt('tdx_close_failed', tdx.close)
 
-    industries, pts = _load_board(day,'industries',http,warnings)
-    intraday.extend(pts)
-    concepts, pts = _load_board(day,'concepts',http,warnings)
+    panels = {}
+    reused_panels = {}
+    remaining_points = [p for p in prior_points if p.get('code')]
+    for panel in BOARD_FEEDS:
+        first = earlier.get(panel) or []
+        if first and len(_board_candidates(day, first)) == len(first) and all(
+                row.get('date') == day.isoformat() for row in first):
+            identities = {(row['code'], row['name']) for row in first}
+            points = [p for p in remaining_points if (p.get('code'), p.get('name')) in identities]
+            remaining_points = [p for p in remaining_points if (p.get('code'), p.get('name')) not in identities]
+            panels[panel] = deepcopy(first)
+            reused_panels[panel] = {'rows': len(first), 'points': len(points)}
+        else:
+            panels[panel], points = _load_board(day, panel, http, warnings)
+        intraday.extend(points)
+    if reused_panels:
+        warnings.update(w for w in earlier.get('warnings', []) if w.startswith(('board_', 'sw_')))
+    industries, concepts = panels['industries'], panels['concepts']
     constituent_turnover(industries+concepts,quotes,halted,day)
-    intraday.extend(pts)
     reasons = attempt('ths_hot_missing', lambda:hot_reasons(http, day), {})
     for r in rows:
         if r['code'] in reasons:
@@ -1255,10 +1288,14 @@ def collect_market(day, radar, http):
             previous = [dict(code=r['code'], name=r['name'], height=r['height'],
                              date=prior.isoformat()) for r in comparison]
             warnings.discard('prior_limit_pool_missing')
-    return dict(date=day.isoformat(), stocks=rows, industries=industries, concepts=concepts, breadth=breadth,
-                intraday=intraday, limitPool=pool, previousLimitPool=previous, limitPoolCoverage=pools,
-                tradedMarketRows=traded_market_rows,
-                marketComplete=complete, universeComplete=complete, coreExpected=len(core),
-                coreQuotes=len(core & quotes.keys()),
-                closeConfirmed=bool(rows or industries or concepts or any(p['time']=='15:00' for p in intraday)),
-                warnings=sorted(warnings))
+    result = dict(
+        date=day.isoformat(), stocks=rows, industries=industries, concepts=concepts, breadth=breadth,
+        intraday=intraday, limitPool=pool, previousLimitPool=previous, limitPoolCoverage=pools,
+        tradedMarketRows=traded_market_rows, marketComplete=complete, universeComplete=complete,
+        coreExpected=len(core), coreQuotes=len(core & quotes.keys()),
+        closeConfirmed=bool(rows or industries or concepts or any(p['time']=='15:00' for p in intraday)),
+        warnings=sorted(warnings),
+    )
+    if earlier:
+        result['priorObservationsReused'] = {'indexPoints': reused_indices, 'boards': reused_panels}
+    return result

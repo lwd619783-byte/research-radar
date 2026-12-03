@@ -331,6 +331,108 @@ class ShortTermCollectorTests(unittest.TestCase):
         self.assertEqual(sum(receipt['coverage']['catalystSourceRows'].values()), len(snapshot['catalysts']))
         self.assertEqual(receipt['dataSHA256'], collector.data_digest(snapshot))
 
+    def test_staged_hard_retry_recovers_stocks_and_preserves_first_market_observations(self):
+        from short_term_collector import market
+        from test_short_term_market import MarketHTTP, Tdx
+
+        when = datetime.combine(self.day, time(18, 15), collector.BJ)
+        receipts = self.path.parent / 'receipts'
+        quote_rows, index_points = market.quote_rows, market.index_points
+        boards = {'industries': ('SW801080', '电子'), 'concepts': ('BK0011', '样本题材')}
+
+        def wait(day, target):
+            nonlocal when
+            when = datetime.combine(day, target, collector.BJ)
+
+        def quotes(text, codes, day):
+            return {} if tdx.call_count == 1 else quote_rows(text, codes, day)
+
+        def indices(client, day, name, code):
+            return index_points(client, day, name, code) if tdx.call_count == 1 else []
+
+        def board(day, panel, http, warnings):
+            if tdx.call_count > 1:
+                return [], []
+            code, name = boards[panel]
+            row = dict(date=str(day), code=code, name=name, pct=.026, amount=2e9, netFlow=1e7,
+                       spark=[98, 99, 100, 101, 102.6], price=102.6)
+            point = dict(date=str(day), time='10:30', code=code, name=name, pct=.012,
+                         source='样本板块源', basis='前收盘', interval='1分钟')
+            return [row], [point]
+
+        with (patch.dict(collector.os.environ, {}, clear=True),
+              patch('socket.socket', side_effect=AssertionError('offline hard retry opened a socket')),
+              patch.object(collector, 'now_bj', lambda: when), patch.object(collector, 'wait_until', wait),
+              patch.object(collector.sleeper, 'sleep') as pause,
+              patch.object(collector, 'PublicHttp', return_value=MarketHTTP()),
+              patch.object(collector, 'read_radar', return_value=self.fixture['radar']) as read_radar,
+              patch.object(market, 'open_tdx', side_effect=[Tdx(), Tdx()]) as tdx,
+              patch.object(market, 'quote_rows', side_effect=quotes),
+              patch.object(market, 'index_points', side_effect=indices),
+              patch.object(market, 'tencent_index_points', return_value=[]),
+              patch.object(market, 'em_session_points', return_value=[]),
+              patch.object(market, '_load_board', side_effect=board),
+              patch.object(market, 'boards_recovery_needed', return_value=False),
+              patch('short_term_collector.events.collect_events', return_value={'events': [], 'warnings': []}),
+              patch.object(collector, 'refresh_before_final', return_value=True)):
+            self.assertEqual(collector.main(['--evening', '--skip-ego', '--quiet', '--output', str(self.path),
+                                             '--receipt-dir', str(receipts)]), 0)
+        pause.assert_called_once_with(60)
+        self.assertEqual(tdx.call_count, 2)
+        read_radar.assert_called_once()
+        (receipt_file,) = receipts.rglob('*.json')
+        receipt = json.loads(receipt_file.read_bytes())
+        self.assertEqual(receipt['hardInitialCoverage']['datedStocks'], 0)
+        self.assertFalse(receipt['hardInitialCoverage']['marketComplete'])
+        self.assertGreater(receipt['hardRetryCoverage']['datedStocks'], 0)
+        self.assertTrue(receipt['hardRetryCoverage']['marketComplete'])
+        self.assertEqual(receipt['outcome'], 'written')
+        snapshot = json.loads(self.path.read_bytes())
+        self.assertEqual(receipt['dataSHA256'], collector.data_digest(snapshot))
+        day = snapshot['days'][0]
+        self.assertEqual(day['date'], self.fixture['date'])
+        self.assertTrue(day['stocks']['market']['up'])
+        timeline = {node['time']: node['detail'].split('；') for node in day['timeline']}
+        self.assertCountEqual(timeline['10:30'], ['上证指数 +1.00%', '创业板指 +1.00%',
+                                                  '电子 +1.20%', '样本题材 +1.20%'])
+        for panel, (code, name) in boards.items():
+            row, = day[panel]['up']
+            self.assertEqual((row['code'], row['name'], row['turnover']), (code, name, '20.00 亿'))
+
+    def test_hard_retry_reads_missing_radar_context_and_forwards_prior_market(self):
+        prior = dict(date=str(self.day), stocks=[], intraday=self.fixture['market']['intraday'])
+        radar = self.fixture['radar']
+        http = object()
+        with (patch.object(collector, 'read_radar', return_value=radar) as read,
+              patch('short_term_collector.market.collect_market', return_value={'warnings': []}) as collect,
+              patch('short_term_collector.events.collect_events', return_value={'events': [], 'warnings': []})):
+            _, recovered = collector.gather_local(self.day, None, http, prior_market=prior, prior_radar={})
+        read.assert_called_once_with(None, self.day, http)
+        collect.assert_called_once_with(self.day, radar, http, prior_market=prior)
+        self.assertEqual(recovered, radar)
+
+    def test_staged_hard_retry_does_not_start_after_1940(self):
+        when = datetime.combine(self.day, time(19, 39, 30), collector.BJ)
+        raw = {'date': str(self.day), 'closeConfirmed': False, 'stocks': []}
+        receipts = self.path.parent / 'receipts'
+        with (patch.object(collector.sleeper, 'sleep') as pause,
+              patch.object(collector, 'now_bj', side_effect=lambda: when + timedelta(seconds=60 * pause.call_count)),
+              patch.object(collector, 'wait_until'),
+              patch.object(collector, 'gather_local', return_value=(raw, {})) as gather,
+              patch('short_term_collector.market.boards_recovery_needed', return_value=False),
+              patch.object(collector, 'refresh_before_final', return_value=True)):
+            self.assertEqual(collector.main(['--evening', '--skip-ego', '--quiet', '--output', str(self.path),
+                                             '--receipt-dir', str(receipts)]), 1)
+        pause.assert_called_once_with(60)
+        gather.assert_called_once()
+        (receipt_file,) = receipts.rglob('*.json')
+        receipt = json.loads(receipt_file.read_bytes())
+        self.assertEqual(receipt['hardInitialCoverage']['datedStocks'], 0)
+        self.assertNotIn('hardRetryStartedAt', receipt)
+        self.assertNotIn('hardRetryCoverage', receipt)
+        self.assertEqual(receipt['failure'], 'no_dated_market_snapshot')
+        self.assertFalse(self.path.exists())
+
     def test_staged_auction_reaches_the_dated_page_without_exposing_evidence(self):
         from short_term_collector import auction_evidence
 

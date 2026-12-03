@@ -561,6 +561,70 @@ class MarketTests(unittest.TestCase):
         self.assertTrue(all(r.get('listedBefore') or r.get('listed') for r in raw['stocks']))
         self.assertIn('同花顺',top['reason'])
 
+    def test_full_retry_keeps_first_panel_and_index_observations_while_refreshing_stocks_and_pools(self):
+        radar = {'companies':[{'sym':'000001.SZ', 'mkt':'A股'}]}
+        first_http = MarketHTTP()
+        first_http.stale = {'sz000001', 'sh600000', 'bj920001'}
+        with patch.object(market, 'open_tdx', return_value=Tdx()):
+            prior = market.collect_market(DAY, radar, first_http)
+        self.assertEqual(prior['stocks'], [])
+
+        today = str(DAY)
+        complete = dict(code='BK1101', name='首轮样本行业', date=today, pct=.03, amount=None,
+                        constituents=['000001.SZ','600000.SH'], constituentsComplete=True, reason='已核收盘')
+        partial = dict(code='BK1102', name='另一样本行业', date=today, pct=-.01, amount=None,
+                       constituents=['920001.BJ'], constituentsComplete=False)
+        five = dict(date=today, time='10:30', code=complete['code'], name=complete['name'], pct=.015,
+                    source='eastmoney_kline', basis='eastmoney_unadjusted_daily_previous_close', interval='5m')
+        auction = dict(date=today, time='09:25', name='上证指数', pct=.031, auctionConfirmed=True)
+        morning = dict(date=today, time='10:30', name='上证指数', pct=.017)
+        unconfirmed = {**auction, 'name':'创业板指', 'auctionConfirmed':1}
+        wrong_board = {**five, 'name':'错误行业名'}
+        stale_close = {**morning, 'date':str(PREVIOUS), 'time':'15:00'}
+        prior.update(industries=[complete,partial], concepts=[], intraday=[
+            auction, morning, five, unconfirmed, wrong_board, stale_close])
+        prior['limitPool'].append(dict(code='600000.SH', name='首轮涨停样本', height=2, date=today))
+        prior['breadth']['limitUp'] = prior['limitPoolCoverage']['closed'] = 2
+        second_http = MarketHTTP()
+        original = json.dumps([prior,radar], ensure_ascii=False)
+        with patch.object(market, 'open_tdx', return_value=Tdx()):
+            result = market.collect_market(DAY, radar, second_http, prior_market=prior)
+        self.assertEqual(json.dumps([prior,radar], ensure_ascii=False), original)
+        panel_requests = [page for page in second_http.pages if page[0] in ('m:90 t:2 f:!50','m:90 t:3 f:!50')]
+        self.assertEqual(panel_requests, [('m:90 t:3 f:!50',1), ('m:90 t:3 f:!50',2)])
+        self.assertEqual({r['code'] for r in result['concepts']}, {'BK0001','BK0002'})
+        self.assertEqual(result['industries'], [
+            {**complete, 'amount':2_400_000_000, 'amountSource':'同日已核完整成分成交额合计'}, partial])
+        self.assertTrue(result['marketComplete'])
+        self.assertEqual((len(result['stocks']), result['tradedMarketRows'], result['coreQuotes']), (3,3,1))
+        self.assertEqual(result['breadth']['turnoverCny'], 3_600_000_000)
+        self.assertEqual((len(result['limitPool']),result['breadth']['limitUp'],result['limitPoolCoverage']['closed']),
+                         (1,1,1))
+        points = result['intraday']
+        self.assertEqual([p for p in points if p.get('code') == complete['code']], [five])
+        self.assertEqual([p for p in points if p['time'] == '09:25'], [auction])
+        self.assertEqual([p for p in points if p['name'] == '上证指数' and p['time'] == '10:30'], [morning])
+        self.assertEqual([p['pct'] for p in points if p['name'] == '上证指数' and p['time'] == '15:00'],
+                         [10.2/10-1])
+        self.assertNotIn(stale_close,points)
+
+    def test_full_retry_refetches_entire_panel_if_prior_root_or_one_board_has_wrong_date(self):
+        for root_date, row_date in [(PREVIOUS,DAY), (DAY,PREVIOUS)]:
+            with self.subTest(root_date=root_date, row_date=row_date):
+                good = dict(code='BK1101', name='旧行业', date=str(DAY), pct=.02)
+                other = dict(code='BK1102', name='另一行业', date=str(row_date), pct=-.01)
+                point = dict(date=str(DAY), time='13:30', code=good['code'], name=good['name'], pct=.015,
+                             source='eastmoney_kline', basis='eastmoney_unadjusted_daily_previous_close', interval='5m')
+                prior = dict(date=str(root_date), stocks=[], industries=[good,other], concepts=[], intraday=[point])
+                original = json.dumps(prior)
+                http = MarketHTTP()
+                with patch.object(market, 'open_tdx', return_value=Tdx()):
+                    result = market.collect_market(DAY, {}, http, prior_market=prior)
+                self.assertEqual(json.dumps(prior), original)
+                self.assertIn(('m:90 t:2 f:!50',1), http.pages)
+                self.assertEqual({r['code'] for r in result['industries']}, {'BK0001','BK0002'})
+                self.assertNotIn(point, result['intraday'])
+
     def test_single_board_retry_retains_other_panel_quotes_and_first_minute(self):
         index = dict(date=str(DAY),time='13:30',name='上证指数',pct=.02)
         old = dict(date=str(DAY),time='10:30',name='测试板块',code='BK0001',pct=.198)
