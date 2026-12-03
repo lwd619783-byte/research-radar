@@ -451,6 +451,13 @@ def run(args):
     preview = args.dry_run or (offline and args.output is None)
     if offline and not preview and path == HISTORY.resolve():
         raise CollectionError('offline_fixture_requires_separate_output')
+    if args.auction_evidence_dir is not None:
+        shadow = path.parent
+        if (not args.evening or offline or preview or args.output is None
+                or path.is_relative_to(RADAR.parent.resolve())
+                or not all(folder and folder.resolve().is_relative_to(shadow)
+                           for folder in (args.auction_evidence_dir, args.receipt_dir, args.preview_dir))):
+            raise CollectionError('auction_evidence_requires_isolated_shadow_output')
     file = (args.receipt_dir / day.isoformat() / f'{start:%H%M%S-%f}-{os.getpid()}.json') if args.receipt_dir else None
     receipt = {'date': day.isoformat(), 'startedAt': start.isoformat(), 'staged': args.evening,
                'offline': offline, 'outcome': 'running'}
@@ -536,6 +543,9 @@ def run_session(args, day, offline, fixture, http, path, preview, receipt, phase
             if refresh_before_final(day, raw, http):
                 phase('announcementObservedAt')
             phase('announcementCheckFinishedAt')
+        if args.auction_evidence_dir is not None:
+            from short_term_collector.auction_evidence import supplement_index_auction
+            receipt['indexAuctionEvidence'] = supplement_index_auction(day, raw, args.auction_evidence_dir)
         if not offline:
             clock = now_bj()
         if args.evening:
@@ -592,6 +602,7 @@ def main(argv=None):
     parser.add_argument('--evening', action='store_true', help='Prepare today after 17:30, sample at 20:15 and finalize at 20:30 Beijing time')
     parser.add_argument('--receipt-dir', type=Path, help='Local directory for per-attempt timing, coverage and diagnostic receipts')
     parser.add_argument('--preview-dir', type=Path, help='Build and scan one local review page per written session')
+    parser.add_argument('--auction-evidence-dir', type=Path, help='Read timed public index evidence for isolated shadow output')
     parser.add_argument('--output', type=Path)
     args = parser.parse_args(argv)
     if args.quiet and args.offline_fixture is not None and args.output is None:

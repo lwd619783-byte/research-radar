@@ -84,6 +84,8 @@ Get-ScheduledTask -TaskName 'ResearchRadar-ShortTerm-Shadow'
 
 `IgnoreNew` 在启动器运行期间跳过第二次计划触发。采集进程在临时准备和写快照前取得当前目标文件对应的 OS 文件锁，跨进程重入会报告 `collector_already_running`。锁文件可常驻，锁随持有进程结束释放。写入通过同目录临时文件、回读校验和原子替换完成。
 
+影子任务检测到 `auction-evidence` 子目录后，会查找北京时间 09:25 的腾讯双指数取证，以及上一交易日收盘的腾讯和新浪对账。文件名为 `auction-tencent-0925-YYYY-MM-DD.json` 与 `index-prev-close-precision-YYYY-MM-DD.json`，后者使用上一交易日日期。晚间只读复验请求和指数时间、成交量额、开盘价、两源昨收。通过的指数仅补入缺失的同日 09:25 时点。若与已有核验点的显示精度冲突，保留原点并记录冲突。晚间本机回执的 `indexAuctionEvidence` 保存两份输入的 SHA-256、核得涨跌幅和补入代码。页面只显示核实后的涨跌幅。
+
 ## 当晚运行与覆盖判读
 
 ```powershell

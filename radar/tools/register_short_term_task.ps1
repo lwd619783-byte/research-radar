@@ -71,6 +71,8 @@ if ($RunCollector) {
             $cli += @('--output', (Join-Path $ShadowDirectory 'history.json'), '--preview-dir', (Join-Path $ShadowDirectory 'pages'))
             $whitelist = Join-Path $ShadowDirectory 'kol.toml'
             $calendar = Join-Path $ShadowDirectory 'jin10-week.json'
+            $auctionEvidence = Join-Path $ShadowDirectory 'auction-evidence'
+            if (Test-Path -LiteralPath $auctionEvidence -PathType Container) { $cli += @('--auction-evidence-dir', $auctionEvidence) }
             if (Test-Path -LiteralPath $whitelist -PathType Leaf) { $env:SHORT_TERM_KOL_WHITELIST_FILE = $whitelist }
             if (-not $env:JIN10_MCP_TOKEN -and (Test-Path -LiteralPath $calendar -PathType Leaf)) {
                 $env:SHORT_TERM_JIN10_CALENDAR_FILE = $calendar

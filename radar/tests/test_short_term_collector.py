@@ -264,6 +264,99 @@ class ShortTermCollectorTests(unittest.TestCase):
         self.assertEqual(sum(receipt['coverage']['catalystSourceRows'].values()), len(snapshot['catalysts']))
         self.assertEqual(receipt['dataSHA256'], collector.data_digest(snapshot))
 
+    def test_staged_auction_reaches_the_dated_page_without_exposing_evidence(self):
+        from short_term_collector import auction_evidence
+
+        shadow = self.path.parent / 'shadow'
+        shadow.mkdir()
+        output = shadow / 'history.json'
+        receipt_dir = shadow / 'runs'
+        preview_dir = shadow / 'pages'
+        evidence_dir = shadow / 'auction-evidence'
+        raw = copy.deepcopy(self.fixture['market'])
+        when = datetime.combine(self.day, time(18, 15), collector.BJ)
+        percentages = {'sh000001': .0134, 'sz399006': -.0056}
+        proof = dict(status='matched', added=list(percentages), conflicts=[], percentages=percentages,
+                     receiptSHA256='ab' * 32, referenceSHA256='cd' * 32)
+
+        def wait(day, target):
+            nonlocal when
+            self.assertEqual(day, self.day)
+            when = datetime.combine(day, target, collector.BJ)
+
+        def supplement(day, market, source):
+            self.assertEqual((day, source), (self.day, evidence_dir))
+            self.assertEqual(when.time(), time(20, 28))
+            refresh.assert_called_once()
+            observe.assert_not_called()
+            assemble.assert_not_called()
+            market['intraday'].extend(
+                dict(date=str(day), time='09:25', code=code, name=name, pct=percentages[symbol],
+                     auctionConfirmed=True, source='腾讯指数实时快照', basis='经核对的上一交易日收盘',
+                     interval='opening_auction')
+                for symbol, code, name in (
+                    ('sh000001', '000001.SH', '上证指数'),
+                    ('sz399006', '399006.SZ', '创业板指'),
+                )
+            )
+            return proof
+
+        with (patch.dict(collector.os.environ, {}, clear=True),
+              patch('socket.socket', side_effect=AssertionError('offline staged test opened a socket')),
+              patch.object(collector, 'now_bj', side_effect=lambda: when),
+              patch.object(collector, 'wait_until', side_effect=wait),
+              patch.object(collector, 'gather_local', return_value=(raw, self.fixture['radar'])),
+              patch.object(collector, 'retry_board_slot', return_value=raw),
+              patch.object(collector, 'refresh_before_final', return_value=True) as refresh,
+              patch.object(collector, 'observe', wraps=collector.observe) as observe,
+              patch.object(collector, 'assemble', wraps=collector.assemble) as assemble,
+              patch.object(auction_evidence, 'supplement_index_auction', side_effect=supplement) as admission,
+              redirect_stdout(io.StringIO())):
+            self.assertEqual(collector.main([
+                '--evening', '--skip-ego', '--output', str(output), '--receipt-dir', str(receipt_dir),
+                '--preview-dir', str(preview_dir), '--auction-evidence-dir', str(evidence_dir),
+            ]), 0)
+        admission.assert_called_once()
+        (receipt_file,) = receipt_dir.rglob('*.json')
+        receipt = json.loads(receipt_file.read_bytes())
+        self.assertEqual(receipt['indexAuctionEvidence'], proof)
+        self.assertEqual(receipt['localPreview'], 'scan_passed')
+        self.assertTrue(receipt['onTime'])
+        self.assertIn('09:25', receipt['coverage']['timelinePoints'])
+
+        page = (preview_dir / str(self.day) / 'index.html').read_text(encoding='utf-8')
+        short_term = collector.embedded_data(page)['shortTerm']
+        self.assertEqual(short_term, json.loads(output.read_bytes()))
+        self.assertEqual(receipt['dataSHA256'], collector.data_digest(short_term))
+        (auction,) = [node for node in short_term['days'][0]['timeline'] if node['time'] == '09:25']
+        self.assertEqual(auction['detail'], '上证指数 +1.34%；创业板指 -0.56%')
+        for private in ('indexAuctionEvidence', proof['receiptSHA256'], proof['referenceSHA256']):
+            self.assertNotIn(private, page)
+            self.assertNotIn(private, output.read_text(encoding='utf-8'))
+
+    def test_auction_input_requires_live_staging_and_isolated_output(self):
+        shadow = self.path.parent / 'shadow'
+        shadow.mkdir()
+        command = [
+            '--evening', '--receipt-dir', str(shadow / 'runs'),
+            '--preview-dir', str(shadow / 'pages'),
+            '--auction-evidence-dir', str(shadow / 'auction-evidence'),
+        ]
+        output = ['--output', str(shadow / 'history.json')]
+        with (patch.dict(collector.os.environ, {}, clear=True),
+              patch.object(collector, 'now_bj', return_value=self.clock),
+              patch.object(collector, 'gather_local') as gather):
+            for label, extra in (
+                ('offline fixture', output + ['--offline-fixture']),
+                ('dry run', output + ['--dry-run']),
+                ('default output', []),
+                ('preview outside shadow', output + ['--preview-dir', str(self.path.parent / 'other')]),
+            ):
+                with self.subTest(label=label), redirect_stderr(io.StringIO()):
+                    self.assertEqual(collector.main(command + extra), 1)
+        gather.assert_not_called()
+        self.assertEqual(list(shadow.iterdir()), [])
+
     def test_missing_panel_rechecked_after_ego_without_moving_final_or_accepting_late_results(self):
         from short_term_collector.ego_sentiment import collect_sentiment
         skipped = collect_sentiment(self.day, skip=True)
