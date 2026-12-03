@@ -319,6 +319,28 @@ test('stock bar reply counts prioritize readable discussions without discarding 
   assert.deepEqual(Array.from(selected), [2, 4, 8, 0, 1, 3].map(stockBarPath));
 });
 
+test('Xueqiu tries same-day publications before unknown posts without relying on edits or foreign links', () => {
+  const origin = 'https://xueqiu.com';
+  const path = i => `/123/${456+i}`;
+  const labels = ['昨天 19:05','修改于今天 18:30','11-24 23:59','今天 16:30','今天 17:15',
+    null,'11-24 17:30 · 来自网页','11-23 19:10','9分钟前'];
+  const anchors = labels.map((label,i) => {
+    const card = {querySelectorAll: () => label ? [timeLink] : []};
+    const closest = selector => selector === '.timeline__item' ? card : null;
+    const timeOrigin = i === 4 ? 'https://example.com' : origin;
+    const timeLink = {href:timeOrigin + path(i === 3 ? i+10 : i),innerText:label,
+      getClientRects:() => [1],closest};
+    return {href:origin + path(i),getClientRects:() => [1],closest};
+  });
+  const options = {platform:'xq',track:'community',date:'2026-11-24',now:Date.parse('2026-11-24T20:15:00+08:00')};
+  const context = {URL,location:new URL(origin),document:{querySelectorAll:() => anchors}};
+  const selected = runInNewContext(`(${discoverWorks.toString()})(options)`,{...context,options});
+  assert.deepEqual(Array.from(selected),[6,8,0,1,2,3].map(path));
+  options.date = '2026-11-23';
+  const historical = runInNewContext(`(${discoverWorks.toString()})(options)`,{...context,options});
+  assert.deepEqual(Array.from(historical),[0,1,2,3,4,5].map(path));
+});
+
 for (const status of ['login_required', 'captcha_required']) {
   test(status + ' hands off without losing the preceding sample or visiting later platforms', async () => {
     const {result, page, task} = await replay({fail: () => false, challenge: {platform: 'xq', status}});

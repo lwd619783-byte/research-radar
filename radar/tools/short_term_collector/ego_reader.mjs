@@ -137,40 +137,75 @@ export function extractComments({platform, date, now = Date.now(), track = 'comm
 // Read the visible work's own publication date, outside all comment nodes.
 export function datedReview({platform,date,now,readyOnly=false}) {
   const clock = typeof now === 'number' ? now : Date.parse(now);
+  if (!Number.isFinite(clock)) return false;
   const chinaDate = ms => new Date(ms+8*3600000).toISOString().slice(0,10);
   const title = platform === 'dy' ? '[data-e2e="video-desc"],[data-e2e="detail-video-desc"],.video-info-detail h1' :
     '#noteContainer #detail-title,#noteContainer .note-content .desc,.note-detail-mask .note-content';
   const dates = platform === 'dy' ? '[data-e2e="video-publish-time"],[data-e2e="video-create-time"],.video-info-detail .time,.video-info-detail time' :
-    '#noteContainer .note-content .date,.note-detail-mask .note-content .date,.note-content time';
+    '#noteContainer .note-content .date,.note-detail-mask .note-content .date,#noteContainer .note-content time,.note-detail-mask .note-content time';
   const shown = s => Array.from(document.querySelectorAll(s)).filter(e => e.getClientRects().length &&
-    !e.closest('.comment-item,[data-e2e="comment-level-1"],[aria-hidden="true"],[hidden]'));
+    getComputedStyle(e).visibility !== 'hidden' &&
+    !e.closest('.comment-item,.sub-comment-item,[data-e2e="comment-level-1"],[data-e2e="comment-level-2"],'+
+      '[data-e2e="comment-item"],[aria-hidden="true"],[hidden]'));
   const subject = shown(title).map(e=>e.innerText).join(' ');
   const clocks = shown(dates);
   if (readyOnly) return Boolean(subject.trim() && clocks.length);
   if (!/复盘|收盘|收评|盘后|大盘|A股|涨停|连板|龙虎榜/iu.test(subject)) return false;
+  const published = /^(?:发布于|发表于|发布时间)\s*[：:]?\s*/u;
+  const edited = /^(?:最后\s*)?(?:编辑|修改|更新)(?:于|时间|\s|[：:]|$)/u;
+  const today = chinaDate(clock);
+  const validDay = key => {
+    const midnight = Date.parse(key+'T00:00:00+08:00');
+    return Number.isFinite(midnight) && chinaDate(midnight) === key;
+  };
+  function wallDay(key, suffix) {
+    if (!validDay(key)) return false;
+    const text = suffix.trimStart();
+    const time = text.match(/^T?(\d{1,2}):(\d{2})(?::(\d{2}(?:\.\d{1,3})?))?(?=$|[\s·])/u);
+    if (!time) return /^[T\d]/u.test(text) ? false : key;
+    const [,hours,minutes,seconds='00'] = time;
+    const stamp = Date.parse(key+'T'+hours.padStart(2,'0')+':'+minutes+':'+seconds+'+08:00');
+    return Number.isFinite(stamp) && stamp <= clock && chinaDate(stamp) === key ? key : false;
+  }
+  function publicationDay(value) {
+    if (/^\d{4}-\d{2}-\d{2}T.+(?:Z|[+-]\d{2}:?\d{2})$/iu.test(value)) {
+      const stamp = Date.parse(value);
+      return validDay(value.slice(0,10)) && Number.isFinite(stamp) && stamp <= clock ? chinaDate(stamp) : false;
+    }
+    const namedDay = value.match(/^(今天|今日|昨天|昨日)(.*)$/u);
+    if (namedDay) {
+      const day = namedDay[1] === '昨天' || namedDay[1] === '昨日' ? chinaDate(clock-86400000) : today;
+      return wallDay(day,namedDay[2]);
+    }
+    const relative = value.match(/^(\d+)\s*(秒|分钟|小时)前(?=$|[\s·])/u);
+    if (relative || /^刚刚(?=$|[\s·])/u.test(value)) {
+      const unit = relative ? {秒:1000,分钟:60000,小时:3600000}[relative[2]] : 60000;
+      const hi = relative ? clock-Number(relative[1])*unit : clock;
+      const lo = hi-unit+1;
+      if (lo < -8.64e15 || !Number.isFinite(lo)) return false;
+      return chinaDate(lo) === chinaDate(hi) ? chinaDate(hi) : null;
+    }
+    const absolute = value.match(/^(?:(\d{4})[-/.年])?(\d{1,2})[-/.月](\d{1,2})日?(?=$|[T\s·])/u);
+    if (!absolute) return null;
+    const [,year,month,day] = absolute;
+    const key = [year||today.slice(0,4),month.padStart(2,'0'),day.padStart(2,'0')].join('-');
+    return wallDay(key,value.slice(absolute[0].length));
+  }
+  let confirmed = false;
   for (const el of clocks) {
-    for (const value of [el.getAttribute('datetime'),el.getAttribute('title'),el.innerText]) {
-      if (!value) continue;
-      const s = value.trim().replace(/^(?:编辑于|发布于|发布时间[：:]?)\s*/, '');
-      let key;
-      if (/^今天|^今日|^刚刚/.test(s)) key=chinaDate(clock);
-      else if (/^昨天/.test(s)) key=chinaDate(clock-86400000);
-      else {
-        const relative=s.match(/^(\d+)\s*(分钟|小时)前/);
-        const absolute=s.match(/^(?:(\d{4})[-/.年])?(\d{1,2})[-/.月](\d{1,2})(?:日|T|\s|$)/);
-        if(relative) {
-          const unit=relative[2]==='小时'?3600000:60000;
-          const hi=clock-Number(relative[1])*unit;
-          if(chinaDate(hi)===chinaDate(hi-unit+1))key=chinaDate(hi);
-        } else if(absolute) {
-          const [,y,m,d]=absolute;
-          key=[y||chinaDate(clock).slice(0,4),m.padStart(2,'0'),d.padStart(2,'0')].join('-');
-        }
-      }
-      if(key===date)return true;
+    const labels = [el.getAttribute('datetime'),el.getAttribute('title'),el.innerText]
+      .map(value => (value || '').trim()).filter(Boolean);
+    const revision = labels.some(value => edited.test(value));
+    for (const value of labels) {
+      // An edit label describes its node's unqualified time attributes too.
+      if (edited.test(value) || (revision && !published.test(value))) continue;
+      const key = publicationDay(value.replace(published,''));
+      if (key === null) continue;
+      if (key !== date) return false;
+      confirmed = true;
     }
   }
-  return false;
+  return confirmed;
 }
 
 export function approvedHotAuthor({platform,authors}) {
@@ -192,7 +227,7 @@ export function approvedHotAuthor({platform,authors}) {
 
 // Return public paths, or locate a previously selected path in the current DOM.
 // The browser follows the displayed anchor with its own query string.
-export function discoverWorks({platform, track, readyOnly = false, targetPath = null}) {
+export function discoverWorks({platform, track, readyOnly = false, targetPath = null, date, now = Date.now()}) {
   const pattern = {
     em:/^\/news,[\w-]+,\d+\.html$/i, xq:/^\/\d+\/\d+\/?$/,
     ths:/^\/(?:pid[_/]\d+|[^/]+\/post\/\d+|(?:discussion|article)\/\d+)(?:\.s?html?)?\/?$/,
@@ -206,6 +241,37 @@ export function discoverWorks({platform, track, readyOnly = false, targetPath = 
   };
   const financial = /A\s*股|复盘|收评|收盘|大盘|指数|龙虎榜|涨停|股市|板块|题材|连板|盘后|情绪周期/iu;
   const found = new Map();
+  const xueqiuTimeline = platform === 'xq' && track === 'community' && date;
+  function publishedToday(anchor, path) {
+    const card = anchor.closest('.timeline__item');
+    if (!card) return false;
+    const timeLink = [...card.querySelectorAll('a.date-and-source[href]')].find(link => {
+      if (!link.getClientRects().length || link.closest('[hidden],[aria-hidden="true"]') ||
+          link.closest('.timeline__item') !== card) return false;
+      const url = new URL(link.href, location.href);
+      return url.protocol === 'https:' && !url.username && !url.password && !url.port &&
+        ['xueqiu.com','www.xueqiu.com'].includes(url.hostname) &&
+        url.pathname.replace(/\/$/, '') === path.replace(/\/$/, '');
+    });
+    const text = timeLink?.innerText.trim().replace(/^(?:发布于|发表于)[\s:：]*/u, '');
+    if (!text) return false;
+    const chinaDay = ms => new Date(ms + 8 * 3600000).toISOString().slice(0,10);
+    const today = chinaDay(now);
+    if (date !== today) return false;
+    const ago = text.match(/^(\d+)\s*(秒|分钟|小时)前(?=\s|·|$)/u);
+    if (ago) {
+      const unit = {秒:1000,分钟:60000,小时:3600000}[ago[2]];
+      const latest = now - Number(ago[1]) * unit;
+      return Number.isFinite(latest) && latest - unit + 1 >= Date.parse(date + 'T00:00:00+08:00');
+    }
+    const stamp = text.match(/^(今天|今日|(?:(\d{4})[-/.年])?(\d{1,2})[-/.月](\d{1,2})日?)(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?(?=\s|·|$)/u);
+    if (!stamp) return false;
+    const [,dayLabel,year,month,day,hour,minute,second='00'] = stamp;
+    const dayKey = /^(今天|今日)$/.test(dayLabel) ? today :
+      [year || today.slice(0,4),month.padStart(2,'0'),day.padStart(2,'0')].join('-');
+    return dayKey === date && (hour === undefined ||
+      Date.parse(`${dayKey}T${hour.padStart(2,'0')}:${minute}:${second}+08:00`) <= now);
+  }
   const selector = targetPath ? 'a[href*="'+targetPath+'"]' : 'a[href]';
   for (const [index,anchor] of document.querySelectorAll(selector).entries()) {
     if (!anchor.getClientRects().length || anchor.closest('[hidden],.advertisement,[data-ad]')) continue;
@@ -233,7 +299,9 @@ export function discoverWorks({platform, track, readyOnly = false, targetPath = 
       const value = anchor.closest('tr.listitem')?.querySelector('.reply')?.textContent?.trim();
       if (value && /^\d{1,9}$/.test(value)) replies = Number(value);
     }
-    found.set(url.pathname, {path:url.pathname, likes, replies:replies ?? found.get(url.pathname)?.replies ?? null});
+    const previous = found.get(url.pathname);
+    const sameDay = Boolean(previous?.sameDay || (xueqiuTimeline && publishedToday(anchor,url.pathname)));
+    found.set(url.pathname, {path:url.pathname, likes, replies:replies ?? previous?.replies ?? null, sameDay});
     if (found.size >= 40) break;
   }
   if (readyOnly) return false;
@@ -247,6 +315,7 @@ export function discoverWorks({platform, track, readyOnly = false, targetPath = 
     const priority = work => work.replies > 0 ? 0 : work.replies === null ? 1 : 2;
     works.sort((a,b) => priority(a)-priority(b));
   }
+  if (xueqiuTimeline) works.sort((a,b) => Number(b.sameDay)-Number(a.sameDay));
   // The first result can be a pinned older work. Inspect a bounded shortlist
   // until the collector has found two dated reviews, or the time budget ends.
   return works.slice(0,6).map(work=>work.path);
@@ -410,7 +479,7 @@ async function readPlatform(task, page, platform, spec, date) {
           // Check blocking UI without treating any feed-level commentary as a sample.
           await sample(track,false);
         }
-        let links = await active.evaluate(discoverWorks,{platform,track});
+        let links = await active.evaluate(discoverWorks,{platform,track,date});
         if (!links.length) {
           // A community list can populate well after the document commits.
           // Keep time for the next seed except on the final community attempt.
@@ -420,7 +489,7 @@ async function readPlatform(task, page, platform, spec, date) {
               {timeout:budget(linkTimeout)});
           } catch (err) { if (controlError(err) || !timedOut(err)) throw err; }
           await sample(track,false);
-          links = await active.evaluate(discoverWorks,{platform,track});
+          links = await active.evaluate(discoverWorks,{platform,track,date});
         }
         detail.links=Math.max(detail.links, links.length);
         if(links.length>=6)truncated=true;

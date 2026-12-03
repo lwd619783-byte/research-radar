@@ -166,9 +166,10 @@ def replay_html():
     """Execute the shipped extractComments function in real Chromium, entirely offline."""
     from playwright.sync_api import sync_playwright
     reader = (RADAR / 'tools/short_term_collector/ego_reader.mjs').as_uri()
-    program = (f'import {{extractComments,discoverWorks,approvedHotAuthor}} from {json.dumps(reader)};'
-               'process.stdout.write(JSON.stringify([extractComments,discoverWorks,approvedHotAuthor].map(f=>f.toString())))')
-    extractor, discovery, author_check = json.loads(subprocess.check_output(
+    program = (f'import {{extractComments,discoverWorks,approvedHotAuthor,datedReview}} from {json.dumps(reader)};'
+               'process.stdout.write(JSON.stringify([extractComments,discoverWorks,approvedHotAuthor,datedReview]'
+               '.map(f=>f.toString())))')
+    extractor, discovery, author_check, work_date_check = json.loads(subprocess.check_output(
         ['node', '--input-type=module', '-e', program], encoding='utf-8'))
     raw = {}
     with sync_playwright() as pw:
@@ -206,6 +207,32 @@ def replay_html():
         assert result['counts'] == {'rows':6,'dated':5,'inWindow':1,'missingTimestamp':1,
             'beforeSessionDate':1,'beforeWindow':1,'afterWindow':1,'overlapsWindow':1}
         assert [comment['time'] for comment in result['comments']] == ['18:30']
+        for platform, detail in (
+                ('dy', '<div class="video-info-detail"><h1>盘后复盘样本</h1>{}</div>'),
+                ('xhs', '<div id="noteContainer"><h1 id="detail-title">盘后复盘样本</h1>'
+                        '<div class="note-content">{}</div></div>')):
+            for label, expected, now in (
+                    ('<time datetime="2026-11-23T19:40:00+08:00">编辑于 今天 19:41</time>', False, None),
+                    ('<time datetime="2026-11-24T19:40:00+08:00" title="2026-11-24">编辑于 今天</time>', False, None),
+                    ('<time title="发布时间：11-24">编辑于 今天 19:41</time>', True, None),
+                    ('<time title="发布于 昨天 19:40">编辑于 今天 19:41</time>', False, None),
+                    ('<time>发布时间：11-24</time><time>编辑于 今天 19:41</time>', True, None),
+                    ('<time>发布于 昨天 19:40</time><time>今天 19:41</time>', False, None),
+                    ('<time datetime="2026-11-24T17:00:00Z"></time>', False, None),
+                    ('<time datetime="2026-11-23T23:10:00Z">发布时间：11-24</time>', True, None),
+                    ('<time>发布于 今天 23:59</time>', False, None),
+                    ('<time>发布于 2026-11-24 23:59</time>', False, None),
+                    ('<time>发布于 2026-11-24</time>', True, None),
+                    ('<time>发布于 今天 19:41</time>', True, None),
+                    ('<time>3分钟前</time>', True, None),
+                    ('<time>22小时前</time>', False, None),
+                    ('<time>刚刚</time>', False, '2026-11-24T00:00:30+08:00'),
+                    ('<time datetime="2026-11-24T00:00:05+08:00">刚刚</time>', True, '2026-11-24T00:00:30+08:00'),
+                    ('<div class="sub-comment-item"><time>发布于 今天 19:41</time></div>', False, None)):
+                page.set_content(detail.format(label))
+                actual = page.evaluate('(' + work_date_check + ')', dict(
+                    platform=platform, date=str(DAY), now=now or '2026-11-24T20:20:00+08:00'))
+                assert actual is expected, (platform, label, expected, actual)
         url = 'https://xueqiu.com/S/SH000001'
         page.route(url, lambda route: route.fulfill(content_type='text/html', body='''
             <a href="https://www.xueqiu.com/123/456">收盘讨论</a>
