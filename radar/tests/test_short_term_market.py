@@ -60,6 +60,18 @@ class MarketHTTP:
         return {'data':{'qdate':params['date'],'tc':len(pool),'pool':pool}}
 
 
+def minute_board(code, close):
+    return dict(code=code, name=code, date=str(DAY), pct=close/100-1,
+                price=close, amount=70000, spark=[100,close], netFlow=0, fiveDayReturn=0)
+
+
+def board_trends(code, closes, day=DAY, market_id=90):
+    return {'data':dict(code=code, market=market_id, preClose=100, trends=[
+        f'{day} {clock},100,{close},103,97,50,5000'
+        for clock,close in zip(('10:30','13:30','15:00'),closes)
+    ])}
+
+
 class FakeTdxClient:
     def get_security_count(self, market_id):
         return 2
@@ -590,6 +602,109 @@ class MarketTests(unittest.TestCase):
         self.assertEqual(recovered['industries'],[{**ready,'price':15,'amount':700}])
         self.assertEqual(raw['industries'],[ready])
         self.assertNotIn('price',ready)
+
+    def test_minute_recovery_fills_only_frontiers_and_preserves_accepted_points(self):
+        high, inside, low = (minute_board(code,close) for code,close in (
+            ('BK0001',102),('BK0002',101),('BK0003',98)
+        ))
+        raw = dict(date=str(DAY), industries=[minute_board('SW801780',101)],
+                   concepts=[high,inside,low], warnings=['prior_read_failed'])
+        http = MarketHTTP()
+        with patch.object(http,'get_json') as requests:
+            self.assertFalse(market.boards_recovery_needed(DAY,raw))
+            self.assertEqual(market.retry_missing_boards(DAY,raw,http),raw)
+            requests.assert_not_called()
+
+        accepted = dict(date=str(DAY), name=high['name'], code=high['code'], time='10:30',
+                        pct=100.5/100-1, source='eastmoney_trends2', basis='eastmoney_previous_close',
+                        interval='1m')
+        index = dict(date=str(DAY), name='沪指', code='000001.SH', time='10:30', pct=.005)
+        closes = {high['code']:(100.5,101.25,102),low['code']:(99.5,98.75,98)}
+        def get(url,params):
+            self.assertTrue(url.endswith('/trends2/get'))
+            code = params['secid'][3:]
+            return board_trends(code,closes[code])
+
+        for intraday in ([],[accepted,index]):
+            with self.subTest(first_points=len(intraday)):
+                current = dict(raw,intraday=intraday)
+                before = json.dumps(current)
+                with patch.object(http,'get_json',side_effect=get) as requests:
+                    self.assertTrue(market.boards_recovery_needed(DAY,current))
+                    recovered = market.retry_missing_boards(DAY,current,http)
+                self.assertCountEqual([call.kwargs['params']['secid'] for call in requests.call_args_list],
+                                      ['90.BK0001','90.BK0003'])
+                self.assertEqual(json.dumps(current),before)
+                self.assertEqual(recovered['concepts'],raw['concepts'])
+                self.assertEqual(recovered['warnings'],raw['warnings'])
+                self.assertEqual(len(recovered['intraday']),6+int(bool(intraday)))
+                if intraday:
+                    self.assertIn(index,recovered['intraday'])
+                self.assertIn(accepted,recovered['intraday'])
+                self.assertEqual(
+                    {(p['code'],p['time']):p['pct'] for p in recovered['intraday'] if p != index},
+                    {(code,clock):close/100-1 for code,values in closes.items()
+                     for clock,close in zip(('10:30','13:30','15:00'),values)}
+                )
+                self.assertFalse(market.boards_recovery_needed(DAY,recovered))
+                with patch.object(http,'get_json') as skipped:
+                    self.assertEqual(market.retry_missing_boards(DAY,recovered,http),recovered)
+                    skipped.assert_not_called()
+
+    def test_minute_recovery_rejects_conflicting_same_day_evidence(self):
+        row = minute_board('BK0001',102)
+        accepted = dict(date=str(DAY), name=row['name'], code=row['code'], time='10:30',
+                        pct=100.5/100-1, source='eastmoney_trends2', basis='eastmoney_previous_close',
+                        interval='1m')
+        raw = dict(date=str(DAY), industries=[minute_board('SW801780',101)],
+                   concepts=[row], intraday=[accepted])
+        responses = {
+            'prior date':board_trends(row['code'],(100.5,101.25,102),day=PREVIOUS),
+            'wrong code':board_trends('BK9999',(100.5,101.25,102)),
+            'wrong market':board_trends(row['code'],(100.5,101.25,102),market_id=0),
+            'different close':board_trends(row['code'],(100.5,101.25,101)),
+            'different overlapping point':board_trends(row['code'],(101,101.25,102)),
+        }
+        http = MarketHTTP()
+        for reason,response in responses.items():
+            with self.subTest(reason=reason):
+                with patch.object(http,'get_json',return_value=response) as requests:
+                    recovered = market.retry_missing_boards(DAY,raw,http)
+                requests.assert_called_once()
+                self.assertEqual(recovered['intraday'],[accepted])
+
+    def test_minute_recovery_does_not_repeat_an_accepted_auction(self):
+        row = minute_board('BK0001',102)
+        auction = dict(date=str(DAY),name=row['name'],code=row['code'],time='09:25',pct=101/100-1,
+                       source='eastmoney_trends2',basis='eastmoney_previous_close',interval='opening_auction',
+                       auctionConfirmed=True)
+        raw = dict(date=str(DAY),industries=[minute_board('SW801780',101)],concepts=[row],intraday=[auction])
+        response = board_trends(row['code'],(100.5,101.25,102))
+        response['data']['trends'].insert(0,f'{DAY} 09:25,101,101,101,101,10,1000')
+        http = MarketHTTP()
+        with patch.object(http,'get_json',return_value=response) as requests:
+            recovered = market.retry_missing_boards(DAY,raw,http)
+        requests.assert_called_once()
+        self.assertEqual([point for point in recovered['intraday'] if point['time']=='09:25'],[auction])
+        self.assertEqual(len(recovered['intraday']),4)
+
+    def test_minute_recovery_keeps_five_minute_series_and_reads_other_frontier(self):
+        high, low = minute_board('BK0001',102), minute_board('BK0002',98)
+        five_minute = dict(date=str(DAY), name=high['name'], code=high['code'], time='10:30',
+                           pct=.005, source='eastmoney_kline',
+                           basis='eastmoney_unadjusted_daily_previous_close', interval='5m')
+        raw = dict(date=str(DAY), industries=[minute_board('SW801780',101)],
+                   concepts=[high,low], intraday=[five_minute])
+        http = MarketHTTP()
+        response = board_trends(low['code'],(99.5,98.75,98))
+        with patch.object(http,'get_json',return_value=response) as requests:
+            self.assertTrue(market.boards_recovery_needed(DAY,raw))
+            recovered = market.retry_missing_boards(DAY,raw,http)
+        requests.assert_called_once()
+        self.assertEqual(requests.call_args.kwargs['params']['secid'],'90.BK0002')
+        self.assertEqual([p for p in recovered['intraday'] if p['code']==high['code']],[five_minute])
+        self.assertEqual({p['interval'] for p in recovered['intraday'] if p['code']==low['code']},{'1m'})
+        self.assertFalse(market.boards_recovery_needed(DAY,recovered))
 
     def test_missing_exchange_quotes_never_leak_aggregate_counts(self):
         http = MarketHTTP()

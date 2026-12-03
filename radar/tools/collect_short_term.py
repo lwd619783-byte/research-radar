@@ -249,8 +249,10 @@ def before_deadline(deadline, work):
 
 
 def board_field_counts(day, raw):
-    from short_term_collector.market import number, rank_by_change
+    from short_term_collector.market import BOARD_CLOSE_TIMES, number, rank_by_change
 
+    points = {(point.get('code'),point.get('name'),point.get('time'))
+              for point in raw.get('intraday') or [] if point.get('date') == day.isoformat()}
     coverage = {}
     for panel in ('industries','concepts'):
         dated = [row for row in raw.get(panel) or [] if isinstance(row,dict) and row.get('date') == day.isoformat()
@@ -264,7 +266,9 @@ def board_field_counts(day, raw):
                                turnover=sum(number(row.get('amount')) is not None for row in ranked),
                                netFlow=sum(number(row.get('netFlow')) is not None for row in ranked),
                                fiveDaySpark=sum(isinstance(row.get('spark'),list) and len(row['spark'])==5
-                                                for row in ranked))
+                                                for row in ranked),
+                               minutePoints=sum((row['code'],row['name'],clock) in points
+                                                for row in ranked for clock in BOARD_CLOSE_TIMES))
     return coverage
 
 

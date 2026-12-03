@@ -18,6 +18,8 @@ KLINE = 'https://push2his.eastmoney.com/api/qt/stock/kline/get'
 ALL_A = 'm:0 t:6,m:0 t:80,m:1 t:2,m:1 t:23,m:0 t:81 s:2048'
 BEIJING = 'm:0 t:81 s:2048'
 TARGET_TIMES = {'09:25', '10:30', '13:30', '15:00'}
+BOARD_CLOSE_TIMES = TARGET_TIMES - {'09:25'}
+EM_BOARD_MINUTE_METHOD = ('eastmoney_trends2', 'eastmoney_previous_close', '1m')
 RECOVERY_BATCH_SIZE = 40
 RECOVERY_MAX_BATCHES = 24
 RECOVERY_SECONDS = 150
@@ -430,14 +432,14 @@ def em_session_points(http, secid, name, day, *, board=False):
     if closing is None or closing <= 0:
         raise ValueError('trends_unclosed')
     pairs = [(f'{day} {clock}',values[0]) for clock,values in bars.items()]
-    points = timed_points(pairs,name,day,prev,code if board else None,
-                          source='eastmoney_trends2', basis='eastmoney_previous_close', interval='1m')
+    source, basis, interval = EM_BOARD_MINUTE_METHOD
+    points = timed_points(pairs,name,day,prev,code if board else None,source=source,basis=basis,interval=interval)
     price, volume, amount = bars.get('09:25', (None,None,None))
     if all(v is not None and v > 0 for v in (price,volume,amount)):
         auction = dict(date=day.isoformat(), time='09:25', name=name, pct=price/prev-1,
                        auctionConfirmed=True)
         if board:
-            auction.update(code=code,source='eastmoney_trends2',basis='eastmoney_previous_close',interval='opening_auction')
+            auction.update(code=code,source=source,basis=basis,interval='opening_auction')
         points.insert(0,auction)
     return points
 
@@ -546,6 +548,13 @@ def _board_needs_daily(row):
     return not row.get('spark') or any(row.get(k) is None for k in ('price','amount','fiveDayReturn'))
 
 
+def _checked_board_minutes(row, points):
+    closing = next((point['pct'] for point in points if point['time']=='15:00'),None)
+    if closing is None or abs(closing-row['pct']) > .0003:
+        raise ValueError('board_minute_return_mismatch')
+    return points
+
+
 def em_board_details(http, rows, day, attempt, *, recovery=False):
     """Enrich only the ranking frontiers, using exactly the same Eastmoney BK identity."""
     if not rows:
@@ -603,17 +612,12 @@ def em_board_details(http, rows, day, attempt, *, recovery=False):
         else:
             prior = None
         if code in extremes:
-            def checked_minutes(pts):
-                closing = next((p['pct'] for p in pts if p['time']=='15:00'),None)
-                if closing is None or abs(closing-row['pct']) > .0003:
-                    raise ValueError('board_minute_return_mismatch')
-                return pts
-            pts = attempt('board_auction_or_minutes_missing', lambda:checked_minutes(
+            pts = attempt('board_auction_or_minutes_missing', lambda:_checked_board_minutes(row,
                 em_session_points(http, '90.'+code, row['name'], day, board=True)), [])
-            if prior and not {'10:30','13:30','15:00'} <= {p['time'] for p in pts}:
+            if prior and not BOARD_CLOSE_TIMES <= {p['time'] for p in pts}:
                 def five_minute_bars():
                     bars = board_history(http, code, day, 5)
-                    return checked_minutes(timed_points(bars,row['name'],day,prior,code,
+                    return _checked_board_minutes(row,timed_points(bars,row['name'],day,prior,code,
                         source='eastmoney_kline', basis='eastmoney_unadjusted_daily_previous_close', interval='5m'))
                 seen = {p['time'] for p in pts}
                 pts.extend(p for p in attempt('board_intraday_missing',five_minute_bars,[]) if p['time'] not in seen)
@@ -929,13 +933,17 @@ def _load_board(day, panel, http, warnings):
     return result
 
 
-def _missing_bk_details(day, rows):
-    # Mirror the displayed ranks on each side of zero, including non-BK rows
-    # in the ranking. Only an explicitly dated, unambiguous BK identity can be enriched.
-    quotes = [r for r in rows if isinstance(r,dict) and r.get('date',day.isoformat()) == day.isoformat()
+def _board_candidates(day, rows):
+    return [r for r in rows if isinstance(r,dict) and r.get('date',day.isoformat()) == day.isoformat()
               and isinstance(r.get('name'),str) and r['name'].strip()
               and isinstance(r.get('code'),str) and r['code'].strip()
               and type(r.get('pct')) in (int,float) and math.isfinite(r['pct'])]
+
+
+def _missing_bk_details(day, rows):
+    # Mirror the displayed ranks on each side of zero, including non-BK rows
+    # in the ranking. Only an explicitly dated, unambiguous BK identity can be enriched.
+    quotes = _board_candidates(day,rows)
     up, down = (rank_by_change((r for r in quotes if sign*r['pct']>0),sign)[:5] for sign in (1,-1))
     counts = Counter(r['code'] for r in quotes)
     selected = up[:1] + down[:1] + up[1:] + down[1:]
@@ -943,9 +951,40 @@ def _missing_bk_details(day, rows):
             and re.fullmatch(r'BK\d+',r['code']) and (r.get('netFlow') is None or _board_needs_daily(r))]
 
 
+def _missing_bk_minutes(day, rows, points):
+    if not isinstance(points,list):
+        return []  # A legacy observation may have no intraday result at all.
+    quotes = _board_candidates(day,rows)
+    counts = Counter(row['code'] for row in quotes)
+    leaders, _ = board_frontier(quotes)
+    targets = []
+    for row in leaders:
+        code = row['code']
+        if row.get('date') != day.isoformat() or counts[code] != 1 or not re.fullmatch(r'BK\d+',code):
+            continue
+        accepted = {}
+        for point in points:
+            if not isinstance(point,dict) or point.get('code') != code or point.get('date') != day.isoformat():
+                continue
+            method = tuple(point.get(key) for key in ('source','basis','interval'))
+            clock = point.get('time')
+            expected = EM_BOARD_MINUTE_METHOD
+            if clock == '09:25' and point.get('auctionConfirmed') is True:
+                expected = (*expected[:2], 'opening_auction')
+            # Preserve an existing cohort based on different bars or a different identity.
+            if method != expected or point.get('name') != row['name'] or clock in accepted:
+                break
+            accepted[clock] = point.get('pct')
+        else:
+            if BOARD_CLOSE_TIMES - accepted.keys():
+                targets.append((row,accepted))
+    return targets
+
+
 def boards_recovery_needed(day, raw):
     return raw.get('date') == day.isoformat() and any(
-        not raw.get(panel) or _missing_bk_details(day,raw[panel]) for panel in BOARD_FEEDS)
+        not raw.get(panel) or _missing_bk_details(day,raw[panel]) or
+        _missing_bk_minutes(day,raw[panel],raw.get('intraday')) for panel in BOARD_FEEDS)
 
 
 class _BoardRecoveryReads:
@@ -969,7 +1008,7 @@ class _BoardRecoveryReads:
 
 
 def retry_missing_boards(day, raw, http, *, can_read=None):
-    """Recover missing lists first, then missing details on the original displayed BK rows."""
+    """Recover missing lists first, then missing details and minute points for existing lists."""
     revised = dict(raw)
     if raw.get('date') != day.isoformat():
         return revised
@@ -1017,6 +1056,17 @@ def retry_missing_boards(day, raw, http, *, can_read=None):
             selected.extend(missing)
     if selected:
         em_board_details(http,selected,day,_record_failures(set()),recovery=True)
+    # Cap this additional work at two existing frontier codes per panel.
+    minute_attempt = _record_failures(set())
+    for panel in BOARD_FEEDS:
+        for row, accepted in _missing_bk_minutes(day,raw.get(panel) or [],revised.get('intraday')):
+            candidate = minute_attempt('board_retry_minutes_missing',lambda:_checked_board_minutes(row,
+                em_session_points(http,'90.'+row['code'],row['name'],day,board=True)),[])
+            if any(point['time'] in accepted and point['pct'] != accepted[point['time']] for point in candidate):
+                continue
+            missing = [point for point in candidate if point['time'] not in accepted]
+            if missing:
+                revised['intraday'] = [*revised['intraday'], *missing]
     return revised
 
 

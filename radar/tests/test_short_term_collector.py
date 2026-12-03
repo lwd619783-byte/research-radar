@@ -344,7 +344,11 @@ class ShortTermCollectorTests(unittest.TestCase):
         raw = copy.deepcopy(self.fixture['market'])
         row = dict(raw['concepts'][0],code='BK0031',price=51.05,fiveDayReturn=.032,netFlow=None)
         raw['concepts'] = [row]
-        recovered = {**raw,'concepts':[{**row,'netFlow':80_000_000}]}
+        raw['intraday'] = []
+        points = [dict(date=str(self.day),code=row['code'],name=row['name'],time=clock,pct=row['pct'],
+                       source='eastmoney_trends2',basis='eastmoney_previous_close',interval='1m')
+                  for clock in sorted(market.BOARD_CLOSE_TIMES)]
+        recovered = {**raw,'concepts':[{**row,'netFlow':80_000_000}],'intraday':points}
         stamp = lambda clock: datetime.combine(self.day,clock,collector.BJ)
         clock = stamp(time(19,0))
         early = stamp(collector.BOARD_RETRY_CUTOFF)
@@ -387,6 +391,8 @@ class ShortTermCollectorTests(unittest.TestCase):
         self.assertTrue(receipt['lateBoardRetryCoverage']['returnedBeforeCutoff'])
         self.assertEqual(receipt['lateBoardRetryCoverage']['fieldsBefore']['concepts']['netFlow'],0)
         self.assertEqual(receipt['lateBoardRetryCoverage']['fieldsAfter']['concepts']['netFlow'],1)
+        self.assertEqual(receipt['boardRetryCoverage']['fieldsAfter']['concepts']['minutePoints'],0)
+        self.assertEqual(receipt['lateBoardRetryCoverage']['fieldsAfter']['concepts']['minutePoints'],3)
         self.assertIsNone(raw['concepts'][0]['netFlow'])
 
     def test_board_retry_does_not_start_if_wait_crosses_cutoff(self):
