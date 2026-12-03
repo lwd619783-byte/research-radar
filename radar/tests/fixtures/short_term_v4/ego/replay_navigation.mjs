@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {runInNewContext} from 'node:vm';
-import {approvedHotAuthor, discoverWorks, datedReview, extractComments, readPlatforms, thsDiscussionCards}
+import {approvedHotAuthor, discoverWorks, datedReview, extractComments, readPlatforms, thsDiscussionCards, xueqiuSearchReady}
   from '../../../../tools/short_term_collector/ego_reader.mjs';
 
 const date = '2026-11-24';
 const xhsWorks = ['/explore/1234567890abcdef','/explore/abcdef1234567890'];
 const freshXhsWork = '/explore/aaabbbcccddd1234';
 const xqWorks = ['/123456/789012','/345678/901234'];
+const xqSearchWorks = ['/100/101','/100/102','/100/103','/100/104'];
+const xqSearchInput = 'loc=css:input[placeholder="搜索该股票相关信息"]';
 const thsFeed = 'https://t.10jqka.com.cn/m/guba/1A0001/';
 const thsArticle = 'https://mp.10jqka.com.cn/lgt/article_detail/index.html';
 const platforms = {
@@ -21,7 +23,8 @@ const platforms = {
 class FakePage {
   constructor({fail, challenge, clock, latency = () => 0, forumWork = null,
     delayedForum = false, delayedHot = false, delayedCommentPlatform = null, stalledLoad = false,
-    xhsReloadDelay = null, changedXhsResults = false, fixedXueqiu = false, thsTargets = null}) {
+    xhsReloadDelay = null, changedXhsResults = false, fixedXueqiu = false, thsTargets = null,
+    xqSearch = null}) {
     this.fail = fail;
     this.challenge = challenge;
     this.clock = clock;
@@ -37,6 +40,8 @@ class FakePage {
     this.xhsReloadReady = false;
     this.changedXhsResults = changedXhsResults;
     this.fixedXueqiu = fixedXueqiu;
+    this.xqSearch = xqSearch;
+    this.xqSearchActions = [];
     this.thsTargets = thsTargets;
     this.thsReady = false;
     this.thsOpened = [];
@@ -67,6 +72,27 @@ class FakePage {
 
   async url() { return this.address; }
 
+  async waitForSelector(selector, options) {
+    assert.equal(selector,xqSearchInput);
+    assert.equal(options.state,'visible');
+    assert.equal(this.address,platforms.xq.seeds[0]);
+    if (!this.xqSearch) throw Error('Search input timed out');
+    this.xqSearchActions.push('visible');
+  }
+
+  async fill(selector,text) {
+    assert.equal(selector,xqSearchInput);
+    assert.equal(text,'复盘');
+    this.xqSearchActions.push(text);
+  }
+
+  async press(selector,key) {
+    assert.equal(selector,xqSearchInput);
+    assert.equal(key,'Enter');
+    this.xqSearchActions.push(key);
+    if (this.xqSearch === 'press_timeout') throw Error('Search submission timed out');
+  }
+
   async evaluate(fn, args) {
     if (fn === thsDiscussionCards) {
       assert.equal(this.address,thsFeed);
@@ -75,6 +101,14 @@ class FakePage {
     if (fn === extractComments) {
       if (this.challenge?.platform === args.platform) {
         return {status: this.challenge.status, comments: []};
+      }
+      if (args.platform === 'xq' && this.xqSearch) {
+        const path = new URL(this.address).pathname;
+        if (path === xqSearchWorks[0] || path === xqWorks[1]) {
+          return {status:'ok',counts:{rows:1,dated:1,inWindow:1},
+            comments:[{text:'详情页复盘评论 '+path,track:'community',date,time:'18:10'}]};
+        }
+        return {status:'empty',counts:{rows:0,dated:0,inWindow:0},comments:[]};
       }
       if (args.platform === 'em' && this.forumWork && !this.address.endsWith(this.forumWork)) {
         return {status: 'ok', comments: []};
@@ -98,6 +132,14 @@ class FakePage {
         comments: [{text: '离线复盘评论 ' + args.track, track: args.track, date, time: '19:20'}]};
     }
     if (fn === discoverWorks) {
+      if (args.platform === 'xq' && this.xqSearch) {
+        if (args.query === undefined) return this.xqSearch === 'empty_timeline' ? [] : xqWorks;
+        assert.equal(args.query,'复盘');
+        this.xqSearchActions.push('filtered_links');
+        if (this.xqSearch === 'unchanged') return [...xqWorks].reverse();
+        if (this.xqSearch === 'empty_timeline') return xqSearchWorks.slice(0,2);
+        return [xqSearchWorks[0],xqWorks[0],...xqSearchWorks.slice(1)];
+      }
       if (args.platform === 'xhs' && args.track === 'hot' && this.xhsReloadDelay !== null) {
         if (!args.targetPath) {
           const reloaded = this.navigations.get(this.address)?.length > 1;
@@ -112,13 +154,13 @@ class FakePage {
         this.xueqiuDiscoveredAt.push(this.address);
         return [xqWorks[0]+'/',xqWorks[1]];
       }
-      if (args.platform === 'xq' && this.delayedCommentPlatform === 'xq') return [xqWorks[0]];
+      if (args.platform === 'xq') return [xqWorks[0]];
       if (args.platform === 'dy' && args.track === 'hot' && !this.hotReady) return [];
       return args.platform === 'dy' ? ['/video/123456'] : [xhsWorks[0]];
     }
     if (fn === datedReview) return this.xhsReloadDelay === null || !this.address.endsWith(xhsWorks[0]);
     if (fn === approvedHotAuthor) return args.authors.length > 0;
-    if ((this.forumWork || this.delayedCommentPlatform || this.fixedXueqiu || this.thsTargets) &&
+    if ((this.forumWork || this.delayedCommentPlatform || this.fixedXueqiu || this.thsTargets || this.xqSearch) &&
         args === '[aria-label="展开评论"]') return false;
     assert.fail('Unexpected evaluation in navigation replay');
   }
@@ -146,6 +188,19 @@ class FakePage {
   }
 
   async waitForFunction(fn,args,opts) {
+    if (fn === discoverWorks && args.platform === 'xq' && this.xqSearch === 'empty_timeline') {
+      assert.equal(args.readyOnly,true);
+      assert.ok(opts.timeout > 0 && opts.timeout <= 6500);
+      this.xqSearchActions.push('wait_for_timeline');
+      this.clock.value += opts.timeout;
+      throw Error('Empty stock timeline timed out');
+    }
+    if (fn === xueqiuSearchReady) {
+      assert.equal(args.query,'复盘');
+      this.xqSearchActions.push('await_results');
+      if (this.xqSearch === 'no_marker') throw Error('Search confirmation timed out');
+      return true;
+    }
     if (this.thsTargets && (args === thsArticle || this.address.startsWith(thsArticle))) {
       if (args === thsArticle) {
         assert.ok(opts.timeout <= 3200);
@@ -216,12 +271,16 @@ async function replay(options, configuredPlatforms=platforms) {
 }
 
 test('all seven tracks retry the same seed with bounded time and survive an earlier platform timeout', async () => {
+  const discussion = new URL(xqWorks[0],platforms.xq.seeds[0]).href;
   const {result, page, task} = await replay({
-    fail: (address, attempt) => attempt === 1 || address === platforms.em.seeds[0],
+    fail: (address, attempt) => address !== discussion && (attempt === 1 || address === platforms.em.seeds[0]),
   });
-  assert.equal(page.navigations.size, 7);
+  const seedVisits = new Map(page.navigations);
+  assert.deepEqual(seedVisits.get(discussion),[15000]);
+  seedVisits.delete(discussion);
+  assert.equal(seedVisits.size, 7);
   const community = new Set([...platforms.em.seeds, ...platforms.xq.seeds, ...platforms.ths.seeds]);
-  for (const [seed, calls] of page.navigations) assert.deepEqual(calls, [community.has(seed) ? 20000 : 8500, 14000], seed);
+  for (const [seed, calls] of seedVisits) assert.deepEqual(calls, [community.has(seed) ? 20000 : 8500, 14000], seed);
   assert.equal(result.em.status, 'timeout');
   assert.equal(result.em.trackDetails.community.stage, 'seed_navigation');
   for (const [platform, report] of Object.entries(result)) {
@@ -343,6 +402,87 @@ test('a fixed Xueqiu post does not seed a crawl or repeat in the stock timeline'
   assert.equal(result.xq.trackDetails.community.works,2);
   assert.equal(result.xq.trackDetails.community.inWindow,1);
   assert.equal(result.xq.trackDetails.community.beforeSessionDate,2);
+});
+
+test('confirmed Xueqiu search prioritizes up to three new posts and still reads original discussions', async () => {
+  const {result,page} = await replay({fail:() => false,xqSearch:'changed'});
+  const track = result.xq.trackDetails.community;
+  assert.deepEqual(page.xqSearchActions,['visible','复盘','Enter','await_results','filtered_links']);
+  const visits = [...page.navigations].filter(([address]) =>
+    new URL(address).hostname === 'xueqiu.com' && /^\/\d+\/\d+$/.test(new URL(address).pathname));
+  assert.deepEqual(visits.map(([address]) => new URL(address).pathname),[...xqSearchWorks.slice(0,3),...xqWorks]);
+  assert.ok(visits.every(([,calls]) => calls.length === 1));
+  assert.equal(track.searchCandidates,4);
+  assert.equal(track.inWindow,1);
+  assert.deepEqual(result.xq.comments.map(row => row.text),
+    [xqSearchWorks[0],xqWorks[1]].map(path => '详情页复盘评论 '+path));
+});
+
+test('an empty Xueqiu timeline leaves enough time for the confirmed native search', async () => {
+  const {result,page} = await replay({fail:() => false,xqSearch:'empty_timeline',
+    latency:address => address === platforms.xq.seeds[0] ? 8000 : 0});
+  assert.deepEqual(page.xqSearchActions,['wait_for_timeline','visible','复盘','Enter','await_results','filtered_links']);
+  const track = result.xq.trackDetails.community;
+  assert.equal(track.searchCandidates,2);
+  assert.equal(track.works,2);
+  assert.equal(track.inWindow,1);
+  assert.deepEqual(result.xq.comments.map(row=>row.text),['详情页复盘评论 '+xqSearchWorks[0]]);
+});
+
+for (const state of ['no_marker','press_timeout','unchanged']) {
+  test('Xueqiu preserves the stock timeline when search returns '+state, async () => {
+    const {page,result} = await replay({fail:() => false,xqSearch:state});
+    const track = result.xq.trackDetails.community;
+    assert.equal(track.searchCandidates ?? 0,0);
+    assert.equal(result.xq.trackStatus.community,'ok');
+    assert.equal(track.works,2);
+    assert.deepEqual(result.xq.comments.map(row=>row.text),['详情页复盘评论 '+xqWorks[1]]);
+    assert.ok(xqSearchWorks.every(path => !page.navigations.has(new URL(path,platforms.xq.seeds[0]).href)));
+    assert.deepEqual(page.xqSearchActions.slice(0,3),['visible','复盘','Enter']);
+    assert.equal(page.xqSearchActions.includes('filtered_links'),state === 'unchanged');
+  });
+}
+
+test('Xueqiu search requires the visible native result marker, original stock and submitted text', () => {
+  const field = {value:'复盘',getClientRects:()=>[1],closest:()=>null};
+  const marker = {innerText:'返回查看全部',getClientRects:()=>[1],closest:()=>null};
+  const context = {options:{query:'复盘'},location:new URL(platforms.xq.seeds[0]),
+    getComputedStyle:node=>({visibility:node.visibility || 'visible'}),
+    document:{querySelector:s=>s === xqSearchInput.slice(8) ? field : null,
+      querySelectorAll:s=>s === 'a' ? [marker] : []}};
+  const ready = () => runInNewContext(`(${xueqiuSearchReady.toString()})(options)`,context);
+  assert.equal(ready(),true);
+  field.value = '其他';
+  assert.equal(ready(),false);
+  field.value = '复盘';
+  marker.innerText = '查看全部讨论';
+  assert.equal(ready(),false);
+  marker.innerText = '返回查看全部';
+  marker.visibility = 'hidden';
+  assert.equal(ready(),false);
+  marker.visibility = 'visible';
+  context.location = new URL('https://xueqiu.com/S/SZ399006');
+  assert.equal(ready(),false);
+});
+
+test('Xueqiu search admits only visible first-party time links owned by matching discussion cards', () => {
+  const origin = 'https://xueqiu.com';
+  const candidates = [
+    {title:'今日复盘'}, {title:'无关题目'}, {title:'未链接的复盘',ownTime:false}, {title:'复盘',noCard:true},
+    {title:'复盘',hostname:'example.invalid'}, {title:'复盘',ariaHidden:true}, {title:'复盘',visibility:'hidden'},
+  ];
+  const anchors = candidates.map(({title,ownTime=true,noCard,hostname,ariaHidden,visibility},index) => {
+    const card = {innerText:title,querySelectorAll:()=>[]};
+    return {href:(hostname ? 'https://'+hostname : origin)+'/123/'+(450+index),getClientRects:()=>[1],
+      closest:selector => selector === '.timeline__item' ? (noCard ? null : card) :
+        (selector.includes('aria-hidden') && ariaHidden ? card : null),
+      matches:selector => selector === 'a.date-and-source' && ownTime,visibility};
+  });
+  const options = {platform:'xq',track:'community',query:'复盘',date,now:Date.parse(date+'T20:15:00+08:00')};
+  const context = {options,URL,location:new URL(platforms.xq.seeds[0]),document:{querySelectorAll:()=>anchors},
+    getComputedStyle:node=>({visibility:node.visibility || 'visible'})};
+  const paths = runInNewContext(`(${discoverWorks.toString()})(options)`,context);
+  assert.deepEqual(Array.from(paths),['/123/450']);
 });
 
 test('stock bar reply counts prioritize readable discussions without discarding unknown rows', () => {

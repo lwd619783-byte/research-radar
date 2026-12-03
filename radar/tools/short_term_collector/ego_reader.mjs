@@ -290,7 +290,7 @@ export function thsDiscussionCards({selector, readyOnly = false, position = 0}) 
 
 // Return public paths, or locate a previously selected path in the current DOM.
 // The browser follows the displayed anchor with its own query string.
-export function discoverWorks({platform, track, readyOnly = false, targetPath = null, date, now = Date.now()}) {
+export function discoverWorks({platform, track, readyOnly = false, targetPath = null, date, query, now = Date.now()}) {
   const pattern = {
     em:/^\/news,[\w-]+,\d+\.html$/i, xq:/^\/\d+\/\d+\/?$/,
     ths:/^\/(?:pid[_/]\d+|[^/]+\/post\/\d+|(?:discussion|article)\/\d+)(?:\.s?html?)?\/?$/,
@@ -340,6 +340,9 @@ export function discoverWorks({platform, track, readyOnly = false, targetPath = 
   const selector = targetPath ? 'a[href*="'+targetPath+'"]' : 'a[href]';
   for (const [index,anchor] of document.querySelectorAll(selector).entries()) {
     if (!anchor.getClientRects().length || anchor.closest('[hidden],.advertisement,[data-ad]')) continue;
+    if (platform === 'xq' && query && (!anchor.matches('a.date-and-source') ||
+        anchor.closest('[aria-hidden="true"]') || getComputedStyle(anchor).visibility !== 'visible' ||
+        !anchor.closest('.timeline__item')?.innerText.includes(query))) continue;
     const url = new URL(anchor.href, location.href);
     if (targetPath && url.pathname !== targetPath) continue;
     const sameXueqiu = platform === 'xq' && ['xueqiu.com','www.xueqiu.com'].includes(location.hostname)
@@ -386,6 +389,14 @@ export function discoverWorks({platform, track, readyOnly = false, targetPath = 
   // The first result can be a pinned older work. Inspect a bounded shortlist
   // until the collector has found two dated reviews, or the time budget ends.
   return works.slice(0,6).map(work=>work.path);
+}
+
+export function xueqiuSearchReady({query}) {
+  const visible = el => Boolean(el?.getClientRects().length) && !el.closest('[hidden],[aria-hidden="true"]') &&
+    getComputedStyle(el).visibility === 'visible';
+  const field = document.querySelector('input[placeholder="搜索该股票相关信息"]');
+  return location.pathname.replace(/\/$/,'') === '/S/SH000001' && visible(field) && field.value === query &&
+    Array.from(document.querySelectorAll('a')).some(link => visible(link) && link.innerText.trim() === '返回查看全部');
 }
 
 function sources(platform, spec) {
@@ -470,6 +481,39 @@ async function readPlatform(task, page, platform, spec, date) {
     }
     return payload.comments.length;
   }
+  async function xueqiuSearch(links, track, discoveryArgs) {
+    const field = 'loc=css:input[placeholder="搜索该股票相关信息"]';
+    const query = '复盘';
+    let loaded = false;
+    try {
+      await active.waitForSelector(field,{state:'visible',timeout:budget(1200)});
+      await active.fill(field,query,{timeout:budget(1200)});
+      await active.press(field,'Enter',{timeout:budget(1200)});
+      await active.waitForFunction(xueqiuSearchReady,{query},{timeout:budget(4500)});
+      loaded = true;
+    } catch (error) {
+      if (controlError(error)) throw error;
+    }
+    let results;
+    try {
+      await sample(track,false);
+      if (!loaded) return links;
+      results = await active.evaluate(discoverWorks,{...discoveryArgs,query});
+    } catch (error) {
+      if (controlError(error) || !timedOut(error)) throw error;
+      return links;
+    }
+    const normalized = path => path.replace(/\/$/,'');
+    const known = new Set(links.map(normalized));
+    const extra = results.filter(path => {
+      const key = normalized(path);
+      if (known.has(key)) return false;
+      known.add(key);
+      return true;
+    });
+    detail.searchCandidates = Math.max(detail.searchCandidates ?? 0,extra.length);
+    return [...extra.slice(0,3),...links].slice(0,6);
+  }
   async function readWork(track, discovered=false, thsMobile=false) {
     const panel = '[aria-label="展开评论"]';
     if (track !== 'community') {
@@ -539,8 +583,10 @@ async function readPlatform(task, page, platform, spec, date) {
         const finalSeed = seedIndex === seeds.length - 1;
         await go(seed, finalSeed, track === 'community' && finalSeed ? 20000 : 8500);
         const thsMobile = platform === 'ths' && seed === THS_FEED && await active.url() === THS_FEED;
+        let xqIndex = false;
         if (platform === 'xq') {
           const path = new URL(await active.url()).pathname.replace(/\/$/, '');
+          xqIndex = path === '/S/SH000001';
           if (/^\/\d+\/\d+$/.test(path)) {
             // A configured discussion supplies its own comments only. Its
             // recommendations and references do not form the stock timeline.
@@ -552,7 +598,7 @@ async function readPlatform(task, page, platform, spec, date) {
             continue;
           }
         }
-        if (track === 'community' && !thsMobile) {
+        if (track === 'community' && !thsMobile && !xqIndex) {
           const direct = await readWork(track);
           if (direct) { matched+=direct; continue; }
         } else {
@@ -565,7 +611,7 @@ async function readPlatform(task, page, platform, spec, date) {
         if (!links.length) {
           // A community list can populate well after the document commits.
           // Keep time for the next seed except on the final community attempt.
-          const linkTimeout = track === 'community' && finalSeed ? 22000 : 6500;
+          const linkTimeout = track === 'community' && finalSeed && !xqIndex ? 22000 : 6500;
           try {
             await active.waitForFunction(discovery,{...discoveryArgs,readyOnly:true},
               {timeout:budget(linkTimeout)});
@@ -573,9 +619,12 @@ async function readPlatform(task, page, platform, spec, date) {
           await sample(track,false);
           links = await active.evaluate(discovery,discoveryArgs);
         }
+        const communityBase = track === 'community' ? await active.url() : null;
+        if (xqIndex && deadline-Date.now() >= 14000) {
+          links = await xueqiuSearch(links,track,discoveryArgs);
+        }
         detail.links=Math.max(detail.links, links.length);
         if(links.length>=6)truncated=true;
-        const communityBase = track === 'community' ? await active.url() : null;
         for (const [index,listedPath] of links.entries()) {
           if (worksRead>=LIMIT_PER_TRACK || Date.now()>=deadline) { truncated=true; break; }
           let path = listedPath;
@@ -665,9 +714,11 @@ async function readPlatform(task, page, platform, spec, date) {
             if (!thsMobile) {
               checkDestination(platform,await active.url());
               const id = path.split('/').filter(Boolean).pop();
-              await active.waitForFunction(({path,id}) => location.pathname === path ||
-                location.pathname.endsWith('/'+id) || new URLSearchParams(location.search).get('modal_id') === id,
-                {path,id},{timeout:budget(3200)});
+              await active.waitForFunction(({path,id,xueqiu}) => {
+                if (xueqiu) return location.pathname.replace(/\/$/,'') === path.replace(/\/$/,'');
+                return location.pathname === path || location.pathname.endsWith('/'+id) ||
+                  new URLSearchParams(location.search).get('modal_id') === id;
+              },{path,id,xueqiu:platform === 'xq'},{timeout:budget(3200)});
               checkDestination(platform,await active.url());
             }
             detail.works++;

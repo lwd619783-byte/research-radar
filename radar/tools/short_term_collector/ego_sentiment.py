@@ -41,7 +41,7 @@ BULL = re.compile('看涨|看多|多头|偏强|走强|上涨|突破|放量回升
 BEAR = re.compile('看跌|看空|空头|偏弱|走弱|下跌|跌破|缩量回落|承接较弱|继续下行|不看好|承压')
 CJ = timezone(timedelta(hours=8))
 SIGNATURE = 'dated-comments-v4'
-METHOD_SUFFIXES = {'em': '-reply-priority', 'xq': '-dated-discussion-priority', 'ths': '-dated-mobile-replies',
+METHOD_SUFFIXES = {'em': '-reply-priority', 'xq': '-stock-discussion-search', 'ths': '-dated-mobile-replies',
                    'dy': '-verified-active-work', 'xhs': '-verified-profile-notes'}
 MARK = 'RESEARCH_RADAR_EGO_V4 '
 STATUS = {'ok', 'partial', 'empty', 'no_sample', 'timeout', 'login_required', 'captcha',
@@ -55,7 +55,7 @@ TRACK_COUNT_LIMITS = {'navigationRetries': 3, 'links': 6, 'works': 18, 'rows': 1
                       'dated': 100_000, 'inWindow': 100_000, 'missingTimestamp': 100_000,
                       'beforeSessionDate': 100_000, 'beforeWindow': 100_000, 'afterWindow': 100_000,
                       'overlapsWindow': 100_000, 'workLinkTimeouts': 18, 'workLinkReplacements': 18,
-                      'workDateRejected': 18, 'hotAuthorRejected': 18}
+                      'workDateRejected': 18, 'hotAuthorRejected': 18, 'searchCandidates': 6}
 
 
 def _empty(message, status=None, diagnostics=None):
