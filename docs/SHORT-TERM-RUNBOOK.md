@@ -23,7 +23,7 @@ python radar/tools/collect_short_term.py --help
 | --- | --- |
 | 行情与公告 | `mootdx` 使用本机通达信标准行情网关。运行账户还需能读取腾讯财经、东方财富、同花顺和巨潮公网端点。东财请求在同一进程内串行，前一次请求结束后至少等待 1.5 秒。 |
 | V3 核心池 | 默认读取仓库 `production` 上的 `release.json` 和 `public/index.html`，按清单中的 DATA 哈希配对。可用 `--radar-data` 指向已经发布的 V3 DATA JSON 或单文件 HTML。文件须有 `meta.today`、行业、卡点和公司，日期不晚于目标日。上下文缺失时核心池和行业映射降级。 |
-| Ego 命令与登录 | 在任务运行账户的 PATH 中提供 `ego-browser`，也可将 `SHORT_TERM_EGO_BROWSER` 指向本机可执行文件。先在 Ego 默认用户资料中登录需要的站点。使用与任务相同的用户，在普通终端运行 `Get-Command ego-browser` 检查命令位置。 |
+| Ego 命令与登录 | 可在登记时用 `-EgoBrowserPath 'D:\path\to\ego-browser.exe'` 固定本机可执行文件，或由任务运行账户提供 `ego-browser` 的 PATH 或 `SHORT_TERM_EGO_BROWSER`。先在 Ego 默认用户资料中登录需要的站点。使用与任务相同的用户，在普通终端运行 `Get-Command ego-browser` 检查命令位置。 |
 | Ego 账号范围 | 默认配置为 `radar/data/kol_whitelist.toml`。在工作区外复制一份，用用户环境变量 `SHORT_TERM_KOL_WHITELIST_FILE` 指向它。按 `[platforms.dy]`、`[platforms.xhs]` 的 `kol` 数组填入抖音、小红书官方域名下的作者主页 HTTPS 地址；`tags` 默认含 `A股复盘`。`em/xq/ths` 的 `seeds` 为各社区的只读入口。白名单为空时，短视频或笔记仍可取标签热榜，覆盖记录反映实际来源。 |
 | 金十日历 | 可设置 `SHORT_TERM_JIN10_CALENDAR_FILE`，指向本机授权导出的 `list_calendar` JSON（`status=200`、`data` 数组，行内有 `title/pub_time/star`）。或提供用户环境变量 `JIN10_MCP_TOKEN` 并在同一 Python 环境安装 `mcp`、`httpx`。文件优先。缺少配置时保留其他可用日历，并记金十缺项。 |
 | 可选人工台账 | 用户环境中的 `NOTION_TOKEN` 使用只读连接；`SHORT_TERM_LEDGER_DATA_SOURCE_ID` 与 `SHORT_TERM_CATALYST_DATA_SOURCE_ID` 分别指向已共享给该连接的短线台账、催化日历 **data source ID**。两表可独立配置。未设置的表跳过，读取超时或无权访问时沿用本机记录。 |

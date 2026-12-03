@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory, ParameterSetName = 'Xml')][switch]$EmitXml,
     [Parameter(Mandatory, ParameterSetName = 'Run')][switch]$RunCollector,
     [string]$PythonPath = (Get-Command python.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source,
+    [string]$EgoBrowserPath,
     [string]$RadarData,
     [switch]$SkipEgo,
     [string]$ShadowDirectory,
@@ -15,6 +16,12 @@ $taskName = 'ResearchRadar-ShortTerm-2030'
 $repo = (Get-Item -LiteralPath $PSScriptRoot).Parent.Parent.FullName
 $collector = Join-Path $PSScriptRoot 'collect_short_term.py'
 $python = (Get-Item -LiteralPath $PythonPath -ErrorAction Stop).FullName
+if ($EgoBrowserPath) {
+    $EgoBrowserPath = [IO.Path]::GetFullPath($EgoBrowserPath)
+    if (-not ($RunCollector -or $SkipEgo) -and -not (Test-Path -LiteralPath $EgoBrowserPath -PathType Leaf)) {
+        throw 'EgoBrowserPath must point to the local Ego executable.'
+    }
+}
 if ($RadarData) { $RadarData = (Get-Item -LiteralPath $RadarData -ErrorAction Stop).FullName }
 if ($ShadowDirectory) {
     $ShadowDirectory = [IO.Path]::GetFullPath($ShadowDirectory)
@@ -67,6 +74,7 @@ if ($RunCollector) {
         $cli = @('-B', $collector, '--date', $day, '--evening', '--quiet', '--receipt-dir', (Join-Path $logFolder 'runs'))
         if ($RadarData) { $cli += @('--radar-data', $RadarData) }
         if ($SkipEgo) { $cli += '--skip-ego' }
+        if ($EgoBrowserPath -and -not $SkipEgo) { $env:SHORT_TERM_EGO_BROWSER = $EgoBrowserPath }
         if ($ShadowDirectory) {
             $cli += @('--output', (Join-Path $ShadowDirectory 'history.json'), '--preview-dir', (Join-Path $ShadowDirectory 'pages'))
             $whitelist = Join-Path $ShadowDirectory 'kol.toml'
@@ -95,6 +103,7 @@ if ($RunCollector) {
 $psExe = Join-Path $PSHOME 'pwsh.exe'
 if (-not (Test-Path -LiteralPath $psExe)) { $psExe = Join-Path $PSHOME 'powershell.exe' }
 $actionArgs = '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -File "{0}" -RunCollector -PythonPath "{1}"' -f $PSCommandPath, $python
+if ($EgoBrowserPath -and -not $SkipEgo) { $actionArgs += ' -EgoBrowserPath "{0}"' -f $EgoBrowserPath }
 if ($RadarData) { $actionArgs += ' -RadarData "{0}"' -f $RadarData }
 if ($SkipEgo) { $actionArgs += ' -SkipEgo' }
 if ($ShadowDirectory) { $actionArgs += ' -ShadowDirectory "{0}"' -f $ShadowDirectory }
