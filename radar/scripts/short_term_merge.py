@@ -17,6 +17,7 @@ _DATA = Path(__file__).resolve().parents[1] / 'data'
 _MAX_BYTES = 8 * 1024 * 1024
 _ZONE = dt.timezone(dt.timedelta(hours=8))
 _LOG = logging.getLogger(__name__)
+CATALYST_WINDOW_DAYS = 45
 _HANDLE = re.compile(r'[@＠][^\s，。！？、）)；;,!?]+')
 _UI_MASK = {'核验': '检查', '核实': '查证', '核对': '比对', '待复核': '待查', '待核': '待查',
             '原评分': '先前分值', '原标记': '先前标签', '人工评分': '录入分值'}
@@ -165,7 +166,7 @@ def _validate_event(event):
     _strings(event, ' '.join(k for k in rules['required_keys'] if k != 'stars'))
     _require(event['id'] and type(event['stars']) is int and event['stars'] in rules['stars_enum'])
     _require(event['category'] in rules['category_enum'] and event['phaseTone'] in rules['phaseTone_enum'])
-    _iso_date(event['startDate'])
+    return _iso_date(event['startDate'])
 
 
 def _bounds(as_of):
@@ -237,10 +238,14 @@ def normalize_history(data, *, as_of=None):
     events = {}
     raw_events = data.get('catalysts')
     if isinstance(raw_events, list) and len(raw_events) <= 512 and not (future or later_assembly or projected):
+        event_day = _iso_date(dates[0])
         for raw in raw_events:
             try:
                 event = _clean(raw)
-                _validate_event(event)
+                days_left = (_validate_event(event) - event_day).days
+                if not 0 <= days_left <= CATALYST_WINDOW_DAYS:
+                    continue
+                event['daysLeft'] = f'T-{days_left}天'
                 check_sensitive(event)
                 events.setdefault(event['id'], event)
             except _BAD:

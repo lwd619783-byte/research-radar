@@ -78,6 +78,7 @@ class NotionOverrideTests(unittest.TestCase):
         hits = [x for x in result['catalysts'] if x['id'] == self.event['事件ID'][1]]
         self.assertEqual(len(hits), 1)
         self.assertEqual((hits[0]['daysLeft'], hits[0]['stars'], hits[0]['title']), ('T-0天', 5, '修订事件'))
+        self.assertEqual(hits[0]['source'], 'Notion 催化事件日历')
         self.assertEqual(transport.request.call_args_list[1].args, ('POST',
             f'/v1/data_sources/{LEDGER_ID}/query', {'page_size': 100, 'start_cursor': 'second'}))
 

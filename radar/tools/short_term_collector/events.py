@@ -15,13 +15,13 @@ import re
 import time
 import unicodedata
 
+from short_term_merge import CATALYST_WINDOW_DAYS
 from .market import symbol
 
 EM = 'https://datacenter-web.eastmoney.com/api/data/v1/get'
 THS = 'https://stock.10jqka.com.cn/gushiyuce/'
 CNINFO = 'https://www.cninfo.com.cn/new/hisAnnouncement/query'
 BJ = timezone(timedelta(hours=8))
-CATALYST_WINDOW_DAYS = 45
 UNLOCK_WAN = 10_000  # LIFT_MARKET_CAP is in ten-thousand CNY; the screen is >= 1亿.
 CONFERENCE = re.compile('大会|峰会|博览会|展览会|交易会|发布会|开发者会议|行业会议|论坛')
 
@@ -469,6 +469,21 @@ def jin10_events(day, http, *, coverage=None):
     return events
 
 
+def _exhibition_alias(title, start):
+    """Match the two published EP Shanghai labels without discarding other qualifiers."""
+    name, _, suffix = title.rpartition('(')
+    name = name.rstrip()
+    alias, close, tail = suffix.partition(')')
+    if (not close or not name.endswith('中国国际电力设备及技术展览会')
+            or alias not in ('EP上海国际电力展', f'EP Shanghai {start.year}')):
+        return None
+    if tail and not re.fullmatch(
+            rf'(?:将于|将定于|拟于|定于)(?:{start.year}年)?{start.month}月{start.day}日'
+            r'(?:至(?:\d{1,2}月)?\d{1,2}日)?(?:在上海市?)?(?:举行|举办|召开)[。.]?', tail):
+        return None
+    return name
+
+
 def catalysts(day, raw, market):
     panels = []
     for name in ('industries', 'concepts'):
@@ -477,6 +492,7 @@ def catalysts(day, raw, market):
             boards = boards.get('up', []) + boards.get('down', [])
         panels.extend(boards)
     events = {}
+    exhibition_keys = {}
     for row in raw:
         d = row['when']
         if not d or not day <= d <= day + timedelta(days=CATALYST_WINDOW_DAYS):
@@ -486,6 +502,10 @@ def catalysts(day, raw, market):
         key = d.isoformat(), re.sub(r'[\W_]', '', unicodedata.normalize('NFKC', short)).lower()
         if not key[1]:
             continue
+        if row['category'] == 'industry':
+            exhibition = _exhibition_alias(unicodedata.normalize('NFKC', title).strip(), d)
+            if exhibition:
+                key = exhibition_keys.setdefault((d, exhibition), key)
         if key in events:
             if row.get('mapping') and not events[key].get('mapping'):
                 events[key]['mapping'] = row['mapping']

@@ -204,6 +204,47 @@ class EventTests(unittest.TestCase):
         self.assertEqual(len(mines), 1)
         self.assertIn('1.00 亿元', mines[0]['detail'])
 
+    def test_ep_shanghai_bilingual_alias_keeps_first_source_id_and_mapping(self):
+        day = date(2026, 12, 3)
+        name = '第三十三届中国国际电力设备及技术展览会'
+        eastmoney = dict(when=day, end=date(2026, 12, 5), title=name + '(EP上海国际电力展)',
+                         category='industry', stars=3, source='东方财富会议日历', mapping='')
+        ths = dict(when=day, title=name + '（EP Shanghai 2026）将于12月3日至5日在上海举行',
+                   category='industry', stars=3, source='同花顺投资日历', mapping='电力设备')
+        for first, second, stable_id in ((eastmoney, ths, 'ev-b4e9c9249108e15c827c'),
+                                         (ths, eastmoney, 'ev-f524c65b7ec047aeedd8')):
+            with self.subTest(first=first['source']):
+                row, = events.catalysts(day, [first, second], {})
+                self.assertEqual((row['id'], row['source'], row['title'], row['mapping']),
+                                 (stable_id, first['source'], first['title'], '电力设备'))
+                self.assertEqual(row['dateLabel'], '2026-12-03 至 2026-12-05' if first is eastmoney
+                                 else '2026-12-03')
+
+    def test_exhibition_alias_does_not_absorb_another_edition_day_or_subtopic(self):
+        day = date(2026, 12, 3)
+        name = '第三十三届中国国际电力设备及技术展览会'
+        english = name + '（EP Shanghai 2026）'
+        base = dict(when=day, title=name + '(EP上海国际电力展)', category='industry', stars=3,
+                    source='东方财富会议日历')
+        cases = [
+            (date(2026, 12, 4), english),
+            (day, english.replace('第三十三届', '第三十四届')),
+            (day, '2025年' + english),
+            (day, english.replace('2026', '2027')),
+            (day, english.replace('EP Shanghai', 'ES Shanghai')),
+            (day, name + '（储能分论坛）'),
+            (day, name + '（EP Shanghai 2026 储能分论坛）'),
+            (day, name + '（EP上海储能专题展）'),
+            (day, english + '储能专题论坛'),
+            (day, english + '将于12月3日举办储能专题论坛'),
+            (day, english + '将于12月4日在上海举行'),
+        ]
+        for start, title in cases:
+            with self.subTest(start=start, title=title):
+                other = {**base, 'when': start, 'title': title, 'source': '同花顺投资日历'}
+                rows = events.catalysts(day, [base, other], {})
+                self.assertCountEqual([row['title'] for row in rows], [base['title'], title])
+
     def test_five_per_side_and_anonymous_institution_multiplicity(self):
         buy = [seat('机构专用', 20000, 0, '0')] * 2
         buy += [seat(str(i), i, 0, str(i)) for i in range(1, 6)]

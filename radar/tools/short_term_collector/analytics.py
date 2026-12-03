@@ -12,6 +12,9 @@ from short_term_merge import contract, sanitize_short_term_text
 from .market import SW_LEVEL_ONE, number, rank_by_change, symbol, tradable_name
 
 
+TIMELINE_STAGES = (('09:25', '集合竞价'), ('10:30', '早盘'), ('13:30', '午后'), ('15:00', '收盘'))
+
+
 def _number(x):
     return type(x) in (int, float) and abs(x) <= 2**53 and math.isfinite(x)
 
@@ -399,6 +402,43 @@ def _board_switches(previous, current, previous_time):
     return details
 
 
+def _timeline_ticks(bars, day, clock):
+    return [row for row in bars if row.get('time') == clock and row.get('name') and _number(row.get('pct'))
+            and (clock != '09:25' or (row.get('auctionConfirmed') is True and row.get('date') == day.isoformat()))]
+
+
+def board_timeline_observations(raw, snapshot_day):
+    """Retain the dated source and sampling method for each visible leading board."""
+    if not snapshot_day or raw.get('date') != snapshot_day.get('date'):
+        return {}
+    day = date.fromisoformat(snapshot_day['date'])
+    bars = _rows(raw, 'intraday', day)
+    evidence = {}
+    for panel in ('industries', 'concepts'):
+        leaders = snapshot_day[panel]['up']
+        leader = {key: leaders[0][key] for key in ('code', 'name')} if leaders else None
+        samples = []
+        evidence[panel] = dict(leader=leader, samples=samples)
+        if leader:
+            raw_names = [row['name'] for row in _rows(raw,panel,day)
+                         if row.get('date') == day.isoformat() and row.get('code') == leader['code']
+                         and isinstance(row.get('name'),str)]
+            if len(raw_names) != 1 or sanitize_short_term_text(raw_names[0]) != leader['name']:
+                continue
+            for clock, _ in TIMELINE_STAGES:
+                for index, tick in enumerate(_timeline_ticks(bars, day, clock)):
+                    if (tick.get('code') != leader['code'] or tick.get('date') != day.isoformat()
+                            or tick['name'] != raw_names[0]):
+                        continue
+                    method = {key: tick.get(key) for key in ('source', 'basis', 'interval')}
+                    if not all(isinstance(value, str) and re.fullmatch(r'[a-z0-9_]{1,60}', value)
+                               for value in method.values()):
+                        continue
+                    samples.append(dict(date=day.isoformat(),time=clock,pct=tick['pct'],**method,
+                                        inSnapshotTimeline=index < 6,auctionConfirmed=tick.get('auctionConfirmed') is True))
+    return evidence
+
+
 def _timeline(raw, day, breadth, dragon, ego, board_sets):
     bars = _rows(raw, 'intraday', day)
     board_kinds = {}
@@ -407,9 +447,8 @@ def _timeline(raw, day, breadth, dragon, ego, board_sets):
             board_kinds.setdefault((row['code'], row['name']), set()).add(label)
     result = []
     previous, previous_time = {}, None
-    for time, label in [('09:25', '集合竞价'), ('10:30', '早盘'), ('13:30', '午后'), ('15:00', '收盘')]:
-        ticks = [r for r in bars if r.get('time') == time and r.get('name') and _number(r.get('pct'))
-                 and (time != '09:25' or (r.get('auctionConfirmed') is True and r.get('date') == day.isoformat()))]
+    for time, label in TIMELINE_STAGES:
+        ticks = _timeline_ticks(bars, day, time)
         details = [f"{r['name']} {_pct(r['pct'])}" for r in ticks[:6]]
         groups = {}
         methods, ambiguous = {}, set()

@@ -10,7 +10,7 @@ from uuid import UUID
 
 from market_calendar import calendar_data, is_session
 from notion_source import DEFAULTS, NotionError, UrllibTransport
-from short_term_merge import clean_override_text
+from short_term_merge import CATALYST_WINDOW_DAYS, clean_override_text
 
 
 CONTRACT = Path(__file__).resolve().parents[1] / 'data' / 'short_term_schema.json'
@@ -156,14 +156,15 @@ def _overlay_reconcile(day, days, original_days, row):
 def _catalyst(row, as_of):
     start = date.fromisoformat(row['开始日期'])
     left = (start - as_of).days
-    if not 0 <= left <= 45:
+    if not 0 <= left <= CATALYST_WINDOW_DAYS:
         return None
     macro = row['类别'] == 'macro'
     return dict(id=row['事件ID'], dateLabel=row['日期窗口'], startDate=start.isoformat(),
                 daysLeft=f'T-{left}天', stars=int(row['星级']), category=row['类别'],
                 categoryLabel='宏观事件' if macro else '产业事件', title=row['事件标题'],
                 focus=row['核心看点'], mapping=row['映射方向'], phaseTag=row['阶段标签'],
-                phaseTone='ai' if macro else 'auto', expectationNote=row['预期与兑现推演'])
+                phaseTone='ai' if macro else 'auto', expectationNote=row['预期与兑现推演'],
+                source='Notion 催化事件日历')
 
 
 def apply_overrides(history, *, environ=None, transport=None):

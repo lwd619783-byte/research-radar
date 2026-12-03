@@ -6,7 +6,7 @@ import unittest
 
 RADAR = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(RADAR / 'scripts'), str(RADAR / 'tools')]
-from short_term_collector.analytics import build_day, dated_stock_quotes
+from short_term_collector.analytics import board_timeline_observations, build_day, dated_stock_quotes
 from short_term_merge import normalize_history
 
 MON = date(2026, 11, 23)
@@ -124,6 +124,53 @@ class ShortTermAnalyticsTests(unittest.TestCase):
         self.assertIn('+1.20%', day['timeline'][0]['detail'])
         raw['intraday'] = None
         self.assertEqual([t['time'] for t in build_day(TUE, raw, R, None)['timeline']], ['15:00','17:30','20:15'])
+
+    def test_board_timeline_evidence_uses_published_leaders_and_explicit_sample_identity(self):
+        raw = observations()
+        today = TUE.isoformat()
+        raw['industries'] = [quote('BK1001', '第二行业', .02, date=today),
+                             quote('BK1002', '第一行业', .04, date=today)]
+        raw['concepts'] = [quote('BK1003', '第一概念', .03, date=today)]
+        industry = dict(date=today, time='10:30', code='BK1002', name='第一行业', pct=.015,
+                        source='eastmoney_kline', basis='eastmoney_unadjusted_daily_previous_close', interval='5m')
+        concept = dict(date=today, time='13:30', code='BK1003', name='第一概念', pct=.022,
+                       source='eastmoney_trends2', basis='eastmoney_previous_close', interval='1m')
+        raw['intraday'] = [industry, dict(industry), concept, {**industry, 'code':'BK9999', 'time':'15:00'},
+                           {**industry, 'name':'另一行业'}, {**industry, 'date':MON.isoformat()},
+                           {k:v for k,v in industry.items() if k != 'date'},
+                           {**industry, 'code':'BK1001', 'name':'第二行业'}]
+        snapshot = build_day(TUE, raw, R, None)
+        coverage = board_timeline_observations(raw, snapshot)
+        for panel, expected, count in [('industries', industry, 2), ('concepts', concept, 1)]:
+            with self.subTest(panel=panel):
+                self.assertEqual(coverage[panel]['leader'], {k:expected[k] for k in ('code', 'name')})
+                samples = coverage[panel]['samples']
+                self.assertEqual(len(samples), count)
+                for sample in samples:
+                    for key in ('date', 'time', 'pct', 'source', 'basis', 'interval'):
+                        self.assertEqual(sample[key], expected[key])
+                    self.assertIs(sample['inSnapshotTimeline'], True)
+                    self.assertFalse(sample['auctionConfirmed'])
+
+    def test_board_timeline_evidence_cannot_credit_seventh_tick_to_same_named_visible_code(self):
+        raw = observations()
+        today = TUE.isoformat()
+        raw['industries'] = [quote('BK1001', '同行业名', .04, date=today),
+                             quote('BK1002', '同行业名', .02, date=today)]
+        raw['concepts'] = [quote('BK1003', '下跌概念', -.01, date=today)]
+        leader = dict(date=today, time='13:30', code='BK1001', name='同行业名', pct=.015,
+                      source='eastmoney_kline', basis='eastmoney_unadjusted_daily_previous_close', interval='5m')
+        fillers = [dict(date=today, time='13:30', name=f'其他观测{i}', pct=.01) for i in range(5)]
+        raw['intraday'] = [{**leader, 'code':'BK1002'}, *fillers, leader]
+        snapshot = build_day(TUE, raw, R, None)
+        node = next(n for n in snapshot['timeline'] if n['time'] == '13:30')
+        self.assertEqual(node['detail'].split('；').count('同行业名 +1.50%'), 1)
+        coverage = board_timeline_observations(raw, snapshot)
+        self.assertEqual(coverage['industries']['leader'], {'code':'BK1001', 'name':'同行业名'})
+        self.assertEqual(len(coverage['industries']['samples']), 1)
+        self.assertIs(coverage['industries']['samples'][0]['inSnapshotTimeline'], False)
+        self.assertIsNone(coverage['concepts']['leader'])
+        self.assertEqual(coverage['concepts']['samples'], [])
 
     def test_rotation_compares_two_adjacent_observations_within_one_board_universe(self):
         raw = observations()

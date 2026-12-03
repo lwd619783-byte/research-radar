@@ -401,6 +401,8 @@ def source_commit():
 
 
 def observe(raw, result=None):
+    from short_term_collector.analytics import board_timeline_observations
+
     row = result['days'][0] if result else {}
     sentiment = raw.get('ego') or {}
     events = result['catalysts'] if result else raw.get('events') or []
@@ -414,6 +416,7 @@ def observe(raw, result=None):
         'limitUpRows': len(raw['limitPool']) if isinstance(raw.get('limitPool'), list) else None,
         'limitPoolCoverage': raw.get('limitPoolCoverage'),
         'timelinePoints': sorted({p['time'] for p in raw.get('intraday', [])}),
+        'boardTimeline': board_timeline_observations(raw,row),
         'dragonTigerRows': len(raw.get('dragonTiger', {}).get('items') or []),
         'riskRows': len(raw.get('mines') or []), 'catalystRows': len(events),
         'catalystSourceRows': dict(sorted(Counter(event.get('source') or '未标来源' for event in events).items())),

@@ -90,6 +90,20 @@ class ShortTermMergeTests(unittest.TestCase):
         self.assertEqual(result['days'][0]['date'], '2026-11-20')
         self.assertEqual(result['catalysts'], [])
 
+    def test_catalyst_range_and_countdown_use_the_dated_snapshot(self):
+        template = self.raw['catalysts'][0]
+        self.raw['catalysts'] = [
+            dict(template,id='same-day',startDate='2026-11-24',daysLeft='T-999天'),
+            dict(template,id='day-45',startDate='2027-01-08',daysLeft='T-999天'),
+            dict(template,id='day-46',startDate='2027-01-09'),
+            dict(template,id='expired',startDate='2026-11-23'),
+        ]
+        clock = dt.datetime.fromisoformat('2026-11-25T07:30:00+08:00')
+        result = normalize_history(self.raw,as_of=clock)
+        self.assertFalse(result['meta']['isStale'])
+        self.assertEqual([(event['id'],event['daysLeft']) for event in result['catalysts']],
+                         [('same-day','T-0天'),('day-45','T-45天')])
+
     def test_fixed_clock_before_final_omits_future_snapshot_and_later_calendar(self):
         result = load_short_term(FIXTURE, as_of='2026-11-24T12:29:59Z', environ={})
         self.assertEqual(result['days'][0]['date'], '2026-11-23')
