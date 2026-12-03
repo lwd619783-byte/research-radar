@@ -1,5 +1,6 @@
 """Offline event-source payloads follow the published providers' field names and units."""
 from datetime import date, datetime
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -7,10 +8,13 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import AsyncMock, patch
+from urllib.parse import parse_qs
+from urllib.response import addinfourl
 
 RADAR = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(RADAR / 'tools'), str(RADAR / 'scripts')]
 from short_term_collector import events
+from short_term_collector.http_client import PublicHttp
 
 DAY = date(2026, 11, 24)
 REASON = '日换手率达到20%的前5只证券'
@@ -307,6 +311,31 @@ class EventTests(unittest.TestCase):
         self.assertEqual([call.args[1]['pageNum'] for call in read.call_args_list], [1, 2])
         with patch.object(http, 'post_form_json', side_effect=TimeoutError), self.assertRaises(TimeoutError):
             events.disclosures(DAY, http, '异常波动', [])
+
+    def test_cninfo_cutoff_keeps_verified_page_and_blocks_later_requests(self):
+        notice = self.notice('1225000001', '股东减持计划预披露公告', '2026-11-24 18:20')
+        before_cutoff = datetime(2026, 11, 24, 20, 29, 59, tzinfo=events.BJ)
+        cutoff = before_cutoff.replace(minute=30, second=0)
+        clock = before_cutoff
+        requests = []
+
+        def opener(request, *, timeout):
+            nonlocal clock
+            self.assertLess(clock, cutoff)
+            form = parse_qs(request.data.decode('ascii'))
+            requests.append((request.full_url, form['searchkey'], form['pageNum'], form['seDate']))
+            body = json.dumps(dict(announcements=[notice], totalAnnouncement=31)).encode()
+            clock = cutoff
+            return addinfourl(BytesIO(body), {}, request.full_url)
+
+        http = PublicHttp(open_request=opener)
+        items, warnings = events.collect_disclosure_risks(DAY, http, recent_only=True,
+                                                           can_start=lambda: clock < cutoff)
+
+        self.assertEqual(requests, [(events.CNINFO, ['减持'], ['1'], [f'{DAY}~{DAY}'])])
+        self.assertEqual([item['title'] for item in items], ['减持公告'])
+        self.assertIn('巨潮公告编号 1225000001', items[0]['detail'])
+        self.assertEqual(warnings, ['巨潮减持公告分页未完整', '巨潮异常波动暂缺'])
 
     def test_one_source_fails_without_replacing_other_events(self):
         http = FakeSources()

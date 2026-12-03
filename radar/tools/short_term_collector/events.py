@@ -16,6 +16,7 @@ import time
 import unicodedata
 
 from short_term_merge import CATALYST_WINDOW_DAYS
+from .http_client import RequestWindowClosed
 from .market import symbol
 
 EM = 'https://datacenter-web.eastmoney.com/api/data/v1/get'
@@ -153,17 +154,18 @@ def unlocks(day, http):
     return mines
 
 
-def _notice_rows(day, http, keyword, start, warnings):
+def _notice_rows(day, http, keyword, start, warnings, *, can_start=None):
     notices, seen = [], set()
     received, expected = 0, None
     headers = {'Referer': 'https://www.cninfo.com.cn/new/disclosure', 'Origin': 'https://www.cninfo.com.cn'}
+    window = {'can_start': can_start} if can_start is not None else {}
     cutoff = datetime(day.year, day.month, day.day, 20, 30, tzinfo=BJ)
     for page in range(1, 13):
         try:
             payload = http.post_form_json(CNINFO, dict(tabName='fulltext', column='szse', stock='',
                 plate='', secid='', category='', trade='', searchkey=keyword, sortName='time',
                 sortType='desc', seDate=f'{start}~{day}', pageNum=page, pageSize=30, isHLtitle='true'),
-                headers=headers)
+                headers=headers, **window)
             if not isinstance(payload, dict) or 'announcements' not in payload:
                 raise ValueError('invalid announcement response')
             total = payload.get('totalAnnouncement')
@@ -175,7 +177,7 @@ def _notice_rows(day, http, keyword, start, warnings):
             if expected is not None and total != expected:
                 raise ValueError('announcement total changed')
             expected = total
-        except (OSError, HTTPException, TypeError, ValueError):
+        except (OSError, HTTPException, TypeError, ValueError, RequestWindowClosed):
             if page == 1 or warnings is None:
                 raise
             break
@@ -291,15 +293,15 @@ def disclosures(day, http, keyword, warnings=None):
     return _same_day_notices(_notice_rows(day, http, keyword, day, warnings), day, keyword)
 
 
-def collect_disclosure_risks(day, http, *, recent_only=False):
+def collect_disclosure_risks(day, http, *, recent_only=False, can_start=None):
     """At final review refresh today's announcements only. Historical PDFs belong to the earlier pass."""
     warnings, today, upcoming = [], [], []
     deadline = time.monotonic() + 180
     for keyword, lookback, doc_limit in (('减持', 35, 48), ('异常波动', 5, 8)):
         start = day if recent_only else day - timedelta(days=lookback)
         try:
-            records = _notice_rows(day, http, keyword, start, warnings)
-        except (OSError, HTTPException, TypeError, ValueError):
+            records = _notice_rows(day, http, keyword, start, warnings, can_start=can_start)
+        except (OSError, HTTPException, TypeError, ValueError, RequestWindowClosed):
             warnings.append('巨潮' + keyword + '暂缺')
             continue
         today.extend(_same_day_notices(records, day, keyword))

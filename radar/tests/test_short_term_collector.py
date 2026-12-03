@@ -14,7 +14,7 @@ from urllib.error import HTTPError, URLError
 RADAR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RADAR / 'tools'))
 import collect_short_term as collector
-from short_term_collector.http_client import PublicHttp
+from short_term_collector.http_client import PublicHttp, RequestWindowClosed
 
 
 class ShortTermCollectorTests(unittest.TestCase):
@@ -76,6 +76,91 @@ class ShortTermCollectorTests(unittest.TestCase):
         http.get_json('https://datacenter-web.eastmoney.com/test')
         http.get_json('https://push2his.eastmoney.com/test')
         self.assertEqual([stamp for _, stamp in calls], [0, 1.5, 1.5, 3, 4.5])
+
+    def test_eastmoney_window_is_checked_after_cross_host_throttle(self):
+        now = 0.0
+        starts = []
+
+        def sleep(seconds):
+            nonlocal now
+            now += seconds
+
+        def open_request(request, timeout):
+            starts.append((request.host, now))
+            response = io.BytesIO(b'{}')
+            response.headers = {}
+            return response
+
+        http = PublicHttp(clock=lambda: now, sleep=sleep, open_request=open_request)
+        http.get_json('https://push2.eastmoney.com/quotes')
+        with self.assertRaises(RequestWindowClosed):
+            http.get_text('https://push2his.eastmoney.com/series', can_start=lambda: now < 1.5)
+        self.assertEqual(starts, [('push2.eastmoney.com', 0.0)])
+        # The blocked read must not reserve an extra interval for an unrelated disclosure.
+        self.assertEqual(http.get_json('https://datacenter-web.eastmoney.com/announcement'), {})
+        self.assertEqual(starts[-1], ('datacenter-web.eastmoney.com', 1.5))
+
+    def test_expired_retries_do_not_send_or_consume_the_next_retry(self):
+        scenarios = [
+            ('https://push2his.eastmoney.com/series',
+             'https://datacenter-web.eastmoney.com/announcement', 20.1, 20.0, 1.5),
+            ('https://qt.gtimg.cn/index', 'https://qt.gtimg.cn/close', 0.0, 0.5, 1.0),
+        ]
+        for bounded, unrestricted, first_duration, cutoff, interval in scenarios:
+            with self.subTest(source=bounded):
+                now = 0.0
+                starts = []
+
+                def sleep(seconds):
+                    nonlocal now
+                    now += seconds
+
+                def open_request(request, timeout):
+                    nonlocal now
+                    starts.append((request.full_url, now))
+                    if len(starts) == 1:
+                        now += first_duration
+                        raise TimeoutError('first request failed')
+                    if len(starts) == 2:
+                        raise TimeoutError('subsequent request needs its one retry')
+                    response = io.BytesIO(b'{"ok":true}')
+                    response.headers = {}
+                    return response
+
+                http = PublicHttp(clock=lambda: now, sleep=sleep, open_request=open_request)
+                http.MAX_RETRIES_PER_ORIGIN = 1
+                with self.assertRaises(RequestWindowClosed):
+                    http.get_json(bounded, can_start=lambda: now < cutoff)
+                self.assertEqual(starts, [(bounded, 0.0)])
+                if not first_duration:
+                    self.assertEqual(now, 1.0)  # The ordinary backoff crossed the cutoff.
+                self.assertEqual(http.get_json(unrestricted), {'ok': True})
+                self.assertEqual([url for url, _ in starts], [bounded, unrestricted, unrestricted])
+                self.assertAlmostEqual(starts[2][1] - starts[1][1], interval)
+
+    def test_cninfo_form_post_can_retry_while_eastmoney_lane_is_unavailable(self):
+        from short_term_collector.events import CNINFO
+        now = 0.0
+        starts = []
+
+        def sleep(seconds):
+            nonlocal now
+            now += seconds
+
+        def open_request(request, timeout):
+            starts.append((request.full_url, request.get_method(), now))
+            if len(starts) == 1:
+                raise TimeoutError('transient disclosure timeout')
+            response = io.BytesIO(b'{"announcements":[]}')
+            response.headers = {}
+            return response
+
+        http = PublicHttp(clock=lambda: now, sleep=sleep, open_request=open_request)
+        with patch.object(http, 'lock') as eastmoney_lane:
+            eastmoney_lane.__enter__.side_effect = AssertionError('CNInfo entered the Eastmoney lane')
+            result = http.post_form_json(CNINFO, {'pageNum': 1}, can_start=lambda: now < 8)
+        self.assertEqual(result, {'announcements': []})
+        self.assertEqual(starts, [(CNINFO, 'POST', 0.0), (CNINFO, 'POST', 1.0)])
 
     def test_transient_read_retries_but_provider_limits_and_invalid_payloads_do_not(self):
         url = 'https://qt.gtimg.cn/test'
@@ -624,10 +709,11 @@ class ShortTermCollectorTests(unittest.TestCase):
             nonlocal clock
             clock = max(clock,stamp(slot))
 
-        def read(day, original, http, *, can_read):
+        def read(day, original, http, *, can_read, can_start):
             self.assertEqual(day,self.day)
             self.assertIs(original,raw)
             self.assertTrue(can_read())
+            self.assertTrue(can_start())
             return recovered
 
         def bounded(deadline, work):
@@ -718,6 +804,37 @@ class ShortTermCollectorTests(unittest.TestCase):
         refresh.assert_not_called()
         self.assertEqual(collected['mines'], [mine])
         self.assertIn('巨潮晚间复核超时', collected['warnings'])
+
+    def test_announcement_returning_at_or_after_final_preserves_prior_evidence(self):
+        cutoff = datetime.combine(self.day, time(20, 30), collector.BJ)
+        previous = {'title': '减持计划窗口', 'detail': '早段已核窗口'}
+        additional = {'title': '异常波动公告', 'detail': '后段观察'}
+        for offset in (-1, 0, 1):
+            with self.subTest(seconds_from_cutoff=offset):
+                clock = cutoff - timedelta(minutes=2)
+                raw = {'mines': [previous], 'warnings': ['早段提示']}
+
+                def read(day, revised, http, *, can_start=None):
+                    nonlocal clock
+                    self.assertIsInstance(http, PublicHttp)
+                    self.assertTrue(callable(can_start))
+                    clock = cutoff - timedelta(seconds=9)
+                    self.assertTrue(can_start())
+                    clock = cutoff - timedelta(seconds=8)
+                    self.assertFalse(can_start())
+                    revised['mines'].append(additional)
+                    revised['warnings'].append('后段提示')
+                    clock = cutoff + timedelta(seconds=offset)
+                    return True
+
+                with (patch.object(collector, 'now_bj', lambda: clock),
+                      patch.object(collector, 'before_deadline', side_effect=lambda limit, work: work()),
+                      patch.object(collector, 'refresh_disclosures', side_effect=read) as refresh):
+                    accepted = collector.refresh_before_final(self.day, raw, PublicHttp())
+                refresh.assert_called_once()
+                self.assertEqual(accepted, offset < 0)
+                self.assertEqual(raw['mines'], [previous, additional] if accepted else [previous])
+                self.assertEqual(raw['warnings'], ['早段提示', '后段提示' if accepted else '巨潮晚间复核超时'])
 
     def test_dates_preserve_only_latest_ten_and_replace_repeated_session(self):
         history = None

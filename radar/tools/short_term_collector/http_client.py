@@ -12,6 +12,13 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 
 
+REQUEST_TIMEOUT_SECONDS = 8
+
+
+class RequestWindowClosed(RuntimeError):
+    """The caller's collection window no longer permits a new request."""
+
+
 class _NoRedirect(HTTPRedirectHandler):
     # A redirect must not initiate another provider request outside the limiter.
     def redirect_request(self, *args):
@@ -35,17 +42,18 @@ class PublicHttp:
         self.clock = clock
         self.sleep = sleep
         self.lock = threading.Lock()
+        self.retry_lock = threading.Lock()
         self.last_eastmoney = None
         self.retries = Counter()
 
     def _reserve_retry(self, origin):
-        with self.lock:
+        with self.retry_lock:
             if self.retries[origin] >= self.MAX_RETRIES_PER_ORIGIN:
                 return False
             self.retries[origin] += 1
             return True
 
-    def _request(self, url, *, params=None, form=None, headers=None):
+    def _request(self, url, *, params=None, form=None, headers=None, can_start=None):
         if params:
             url += ('&' if '?' in url else '?') + urlencode(params, doseq=True)
         host = urlsplit(url).hostname or ''
@@ -56,7 +64,7 @@ class PublicHttp:
                                'Accept': '*/*', **(headers or {})})
 
         def fetch():
-            with self.open(req, timeout=8) as response:
+            with self.open(req, timeout=REQUEST_TIMEOUT_SECONDS) as response:
                 data = response.read(8_000_001)
                 if len(data) > 8_000_000:
                     raise ValueError('provider response too large')
@@ -69,15 +77,23 @@ class PublicHttp:
                 return data
 
         eastmoney = host == 'eastmoney.com' or host.endswith('.eastmoney.com')
+        origin = 'eastmoney.com' if eastmoney else host
+
+        def check_window():
+            if can_start is not None and not can_start():
+                raise RequestWindowClosed('public_request_cutoff')
 
         def attempt():
             if not eastmoney:
+                check_window()
                 return fetch()
             with self.lock:
                 if self.last_eastmoney is not None:
                     delay = 1.5 - (self.clock() - self.last_eastmoney)
                     if delay > 0:
+                        check_window()
                         self.sleep(delay)
+                check_window()
                 try:
                     return fetch()
                 finally:
@@ -87,22 +103,38 @@ class PublicHttp:
         try:
             return attempt()
         except (OSError, IncompleteRead) as error:
-            if not _is_transient(error) or not self._reserve_retry('eastmoney.com' if eastmoney else host):
+            if not _is_transient(error):
+                raise
+            try:
+                check_window()
+            except RequestWindowClosed as cutoff:
+                if isinstance(error, HTTPError):
+                    error.close()
+                raise cutoff from None
+            if not self._reserve_retry(origin):
                 raise
             if isinstance(error, HTTPError):
                 error.close()
         if not eastmoney:
             self.sleep(1)
-        return attempt()
+        try:
+            return attempt()
+        except RequestWindowClosed:
+            # A reservation may precede lock contention or retry pacing. Only a wire attempt uses it.
+            with self.retry_lock:
+                self.retries[origin] -= 1
+                if not self.retries[origin]:
+                    del self.retries[origin]
+            raise
 
-    def get_json(self, url, params=None, headers=None):
-        return json.loads(self._request(url, params=params, headers=headers))
+    def get_json(self, url, params=None, headers=None, *, can_start=None):
+        return json.loads(self._request(url, params=params, headers=headers, can_start=can_start))
 
-    def get_text(self, url, params=None, encoding='utf-8', headers=None):
-        return self._request(url, params=params, headers=headers).decode(encoding)
+    def get_text(self, url, params=None, encoding='utf-8', headers=None, *, can_start=None):
+        return self._request(url, params=params, headers=headers, can_start=can_start).decode(encoding)
 
     def get_bytes(self, url, headers=None):
         return self._request(url, headers=headers)
 
-    def post_form_json(self, url, params, headers=None):
-        return json.loads(self._request(url, form=params, headers=headers))
+    def post_form_json(self, url, params, headers=None, *, can_start=None):
+        return json.loads(self._request(url, form=params, headers=headers, can_start=can_start))

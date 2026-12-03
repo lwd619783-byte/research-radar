@@ -1,5 +1,6 @@
 """Dated market adapter evidence. All provider responses are local."""
 from datetime import date, datetime
+import io
 import json
 from pathlib import Path
 import sys
@@ -8,7 +9,7 @@ from unittest.mock import patch
 
 RADAR = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(RADAR / 'scripts'), str(RADAR / 'tools')]
-from short_term_collector import analytics, market
+from short_term_collector import analytics, http_client, market
 
 DAY = date(2026, 11, 24)
 PREVIOUS = date(2026, 11, 23)
@@ -768,6 +769,56 @@ class MarketTests(unittest.TestCase):
         self.assertEqual(recovered['industries'],[{**ready,'price':15,'amount':700}])
         self.assertEqual(raw['industries'],[ready])
         self.assertNotIn('price',ready)
+
+    def test_board_cutoff_blocks_internal_http_retry_after_first_attempt_overruns(self):
+        elapsed = 0.0
+        starts = []
+        def nap(delay):
+            nonlocal elapsed
+            elapsed += delay
+        def open_request(req, timeout):
+            nonlocal elapsed
+            starts.append(elapsed)
+            elapsed += 21
+            raise TimeoutError('delayed provider failure')
+
+        http = http_client.PublicHttp(clock=lambda:elapsed, sleep=nap, open_request=open_request)
+        missing = minute_board('BK0001',102)
+        missing['price'] = None
+        raw = dict(date=str(DAY), industries=[missing], concepts=[minute_board('SW801780',101)])
+        original = json.dumps(raw)
+        result = market.retry_missing_boards(
+            DAY, raw, http, can_read=lambda:elapsed + 19 < 20, can_start=lambda:elapsed < 20)
+        self.assertEqual(starts, [0.0])
+        self.assertEqual(http.last_eastmoney, 21.0)
+        self.assertEqual(result, raw)
+        self.assertEqual(json.dumps(raw), original)
+
+    def test_board_http_rechecks_window_after_shared_cooldown_without_charging_channel(self):
+        elapsed = 0.0
+        starts = []
+        def nap(delay):
+            nonlocal elapsed
+            elapsed += delay
+        def open_request(req, timeout):
+            starts.append((req.host, elapsed))
+            body = io.BytesIO(b'{}')
+            body.headers = {}
+            return body
+
+        http = http_client.PublicHttp(clock=lambda:elapsed, sleep=nap, open_request=open_request)
+        http.get_json('https://push2.eastmoney.com/first')
+        previous_end = http.last_eastmoney
+        guarded = market._BoardRecoveryReads(http, lambda:True, can_start=lambda:elapsed < 1)
+        with self.assertRaises(http_client.RequestWindowClosed):
+            guarded.get_text('https://push2his.eastmoney.com/second')
+        self.assertGreaterEqual(elapsed, 1.5)
+        self.assertEqual(starts, [('push2.eastmoney.com', 0.0)])
+        self.assertEqual(http.last_eastmoney, previous_end)
+        self.assertFalse(any(http.retries.values()))
+        # The same lane remains available to later, unguarded work.
+        http.get_text('https://push2his.eastmoney.com/third')
+        self.assertEqual(starts[-1], ('push2his.eastmoney.com', elapsed))
 
     def test_minute_recovery_fills_only_frontiers_and_preserves_accepted_points(self):
         high, inside, low = (minute_board(code,close) for code,close in (

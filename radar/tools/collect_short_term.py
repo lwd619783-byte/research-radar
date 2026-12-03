@@ -24,7 +24,7 @@ from market_calendar import calendar_data, is_session
 from output_scan import embedded_data
 from short_term_merge import load_short_term, normalize_history
 from short_term_notion import apply_overrides
-from short_term_collector.http_client import PublicHttp
+from short_term_collector.http_client import PublicHttp, REQUEST_TIMEOUT_SECONDS
 
 BJ = ZoneInfo('Asia/Shanghai')
 HISTORY = RADAR / 'data/short_term_history.json'
@@ -41,6 +41,7 @@ FINAL_TIME = time(20, 30)
 MARKET_TIMES = ('09:25', '10:30', '13:30', '15:00')
 # Allow two eight-second HTTP attempts and the 1.5-second pace before each.
 BOARD_REQUEST_RESERVE = timedelta(seconds=19)
+HTTP_ATTEMPT_RESERVE = timedelta(seconds=REQUEST_TIMEOUT_SECONDS)
 
 
 class CollectionError(ValueError):
@@ -233,12 +234,12 @@ def gather_local(day, radar_path, http, *, prior_market=None, prior_radar=None):
     return raw, radar
 
 
-def refresh_disclosures(day, raw, http):
+def refresh_disclosures(day, raw, http, *, can_start=None):
     existing = raw.get('mines', [])
     warnings = raw.setdefault('warnings', [])
     try:
         from short_term_collector.events import collect_disclosure_risks
-        revised, source_warnings = collect_disclosure_risks(day, http, recent_only=True)
+        revised, source_warnings = collect_disclosure_risks(day, http, recent_only=True, can_start=can_start)
     except Exception:
         warnings.append('巨潮晚间复核暂缺')
         return False
@@ -316,7 +317,11 @@ def retry_board_slot(day, raw, http, slot, cutoff, stage, receipt, phase):
     def can_read():
         return now_bj() + BOARD_REQUEST_RESERVE < cutoff
 
-    recovered = before_deadline(cutoff,lambda source=raw:retry_missing_boards(day,source,http,can_read=can_read))
+    def can_start():
+        return now_bj() + HTTP_ATTEMPT_RESERVE < cutoff
+
+    recovered = before_deadline(cutoff, lambda source=raw: retry_missing_boards(
+        day, source, http, can_read=can_read, can_start=can_start))
     accepted = recovered is not None and now_bj() < cutoff
     if accepted:
         raw = recovered
@@ -332,9 +337,14 @@ def retry_board_slot(day, raw, http, slot, cutoff, stage, receipt, phase):
 
 def refresh_before_final(day, raw, http):
     revised = {**raw, 'warnings': list(raw.get('warnings', [])), 'mines': list(raw.get('mines', []))}
-    completed = before_deadline(datetime.combine(day, FINAL_TIME, BJ),
-                                lambda: refresh_disclosures(day, revised, http))
-    if completed is None:
+    cutoff = datetime.combine(day, FINAL_TIME, BJ)
+
+    def can_start():
+        return now_bj() + HTTP_ATTEMPT_RESERVE < cutoff
+
+    guard = can_start if isinstance(http, PublicHttp) else None
+    completed = before_deadline(cutoff, lambda: refresh_disclosures(day, revised, http, can_start=guard))
+    if completed is None or now_bj() >= cutoff:
         raw.setdefault('warnings', []).append('巨潮晚间复核超时')
         return False
     raw['mines'], raw['warnings'] = revised['mines'], revised['warnings']

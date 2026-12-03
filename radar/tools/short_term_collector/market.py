@@ -12,6 +12,7 @@ import re
 import time
 
 from market_calendar import calendar_data, is_session
+from .http_client import PublicHttp
 
 BJ = timezone(timedelta(hours=8))
 CLIST = 'https://push2.eastmoney.com/api/qt/clist/get'
@@ -1011,30 +1012,35 @@ def boards_recovery_needed(day, raw):
 class _BoardRecoveryReads:
     """Check the remaining phase budget at every provider call, including pagination."""
 
-    def __init__(self, http, can_read):
+    def __init__(self, http, can_read, *, can_start=None):
         self.http = http
         self.can_read = can_read
+        self.can_start = can_start or can_read
 
     def _check(self):
         if not self.can_read():
             raise TimeoutError('board_recovery_cutoff')
 
-    def get_json(self, *args, **kwargs):
+    def _read(self, request, *args, **kwargs):
         self._check()
-        return self.http.get_json(*args, **kwargs)
+        if isinstance(self.http, PublicHttp):
+            kwargs['can_start'] = self.can_start
+        return request(*args, **kwargs)
+
+    def get_json(self, *args, **kwargs):
+        return self._read(self.http.get_json, *args, **kwargs)
 
     def get_text(self, *args, **kwargs):
-        self._check()
-        return self.http.get_text(*args, **kwargs)
+        return self._read(self.http.get_text, *args, **kwargs)
 
 
-def retry_missing_boards(day, raw, http, *, can_read=None):
+def retry_missing_boards(day, raw, http, *, can_read=None, can_start=None):
     """Recover missing lists first, then missing details and minute points for existing lists."""
     revised = dict(raw)
     if raw.get('date') != day.isoformat():
         return revised
-    if can_read is not None:
-        http = _BoardRecoveryReads(http,can_read)
+    if can_read is not None or can_start is not None:
+        http = _BoardRecoveryReads(http, can_read or can_start, can_start=can_start)
     quotes = {r['code']:r for r in raw.get('stocks') or [] if r.get('date') == day.isoformat() and r.get('code')}
     for panel in BOARD_FEEDS:
         if raw.get(panel):
