@@ -67,6 +67,13 @@ class ShortTermAnalyticsTests(unittest.TestCase):
         self.assertEqual(day['industries']['up'][0]['spark'], [10,11,12,13,14])
         self.assertEqual(day['industries']['up'][0]['netFlow'], '-2.00 亿')
 
+    def test_board_flow_preserves_named_fallback_source(self):
+        raw = observations()
+        raw['industries'][0].update(netFlow=51.66e8, netFlowSource='大波浪数据')
+        day = build_day(TUE, raw, R, None)
+        self.assertEqual(day['industries']['up'][0]['netFlow'], '51.66 亿（大波浪数据）')
+        self.assertIsNone(day['industries']['down'][0]['netFlow'])
+
     def test_board_match_core_member_majority_and_four_quadrants(self):
         day = build_day(TUE, observations(), R, None)
         matrix = {q['key']:[r['name'] for r in q['items']] for q in day['matrix']}

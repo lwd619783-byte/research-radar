@@ -338,6 +338,31 @@ class MarketTests(unittest.TestCase):
             with patch.object(http,'get_text',return_value=page(**kwargs)), self.assertRaises(ValueError):
                 market.sw_members(http,row,DAY)
 
+    def test_public_sw_flow_requires_matching_dated_explicit_board_total(self):
+        row = dict(name='煤炭',code='SW801950',pct=-.0082,netFlow=None)
+        http = MarketHTTP()
+        base = ('<link rel="canonical" href="https://www.yyqyx.com/b/801950.SI">'
+                f'煤炭 申万一级行业 -0.82% 主力净额 −1.11亿元 成分股 36 只 数据日 {DAY}'
+                f'<p>💰 最新交易日主力资金净流出 <strong>1.11</strong>亿元（数据日 {DAY}）</p>'
+                '<p>主力＝大单与超大单的合计。</p>'
+                '<h2 id="sec5">全部成分股（按代码）</h2><p>共 36 只成分股。</p><div class="tags">'
+                '<a href="/s/600188.SH">样本</a></div>')
+        with patch.object(http,'get_text',return_value=base):
+            result = market.sw_members(http,row,DAY)
+            retained = market.sw_members(http,{**row,'netFlow':0},DAY)
+        self.assertEqual(result['netFlow'],-111_000_000)
+        self.assertEqual(result['netFlowSource'],'大波浪数据')
+        self.assertFalse(result['constituentsComplete'])
+        self.assertNotIn('amount',result)
+        self.assertNotIn('netFlow',retained)
+        for bad in (base.replace(f'（数据日 {DAY}）',f'（数据日 {PREVIOUS}）'),
+                    base.replace('净流出','净流入'),base.replace('−1.11亿元','−3.21亿元'),
+                    base.replace('−1.11亿元','−1.11万元'),base.replace('主力＝大单与超大单的合计','口径未注明')):
+            with patch.object(http,'get_text',return_value=bad):
+                result = market.sw_members(http,row,DAY)
+            self.assertNotIn('netFlow',result)
+            self.assertFalse(result['constituentsComplete'])
+
     def test_published_board_ranking_rejects_stale_pages_duplicate_and_unproven_detail(self):
         http = MarketHTTP()
         def page(n,stamp=DAY):

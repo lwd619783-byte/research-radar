@@ -105,9 +105,12 @@ def _rank(quotes, links, reason):
         turnover = _money(row.get('amount'))
         if _number(row.get('turnoverRate')):
             turnover += f" · 换手 {row['turnoverRate'] * 100:.2f}%"
+        flow = _money(row['netFlow']) if _number(row.get('netFlow')) else None
+        if flow and row.get('netFlowSource'):
+            flow += f"（{row['netFlowSource']}）"
         return {'rank': position, 'code': row['code'], 'name': row['name'], 'pct': row['pct'],
                 'turnover': turnover, 'spark': spark, 'radarLink': links.get(row['code']),
-                'netFlow': _money(row['netFlow']) if _number(row.get('netFlow')) else None,
+                'netFlow': flow,
                 'px': f"{row['price']:.2f}" if _number(row.get('price')) else None,
                 'reason': row.get('reason') or reason}
     # No gainers (or decliners) means an empty side, even on a one-sided market.

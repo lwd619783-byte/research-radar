@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from html.parser import HTMLParser
 import json
 import math
@@ -683,7 +684,7 @@ def sw_extreme_points(http, rows, day, attempt, basis):
 
 
 def sw_members(http, row, day):
-    """The public Shenwan directory labels its date and full or truncated constituent list."""
+    """Read the dated Shenwan card and its full or truncated membership."""
     code = SW_LEVEL_ONE[row['name']]
     if row['code'] != 'SW' + code:
         raise ValueError('sw_members_identity')
@@ -692,12 +693,13 @@ def sw_members(http, row, day):
     if f'<link rel="canonical" href="{url}">' not in page:
         raise ValueError('sw_members_identity')
     text = ' '.join(_BoardPage(page).chunks)
-    proof = re.search(re.escape(row['name']) + r' 申万一级行业 ([+−\-]?[\d.]+)% 主力净额 .{1,40}? 成分股 (\d+) 只 数据日 (\d{4}-\d{2}-\d{2})', text)
-    if (not proof or proof[3] != day.isoformat() or
-            abs(float(proof[1].replace('−','-')) - 100*row['pct']) > .02):
+    proof = re.search(re.escape(row['name']) + r' 申万一级行业 (?P<pct>[+−\-]?[\d.]+)% 主力净额 '
+                      r'(?P<flow>.{1,40}?) 成分股 (?P<count>\d+) 只 数据日 (?P<date>\d{4}-\d{2}-\d{2})', text)
+    if (not proof or proof['date'] != day.isoformat() or
+            abs(float(proof['pct'].replace('−','-')) - 100*row['pct']) > .02):
         raise ValueError('sw_members_date_or_return')
     section = re.search(r'<h2 id="sec5">全部成分股（按代码）</h2>\s*<p[^>]*>共\s*(\d+)\s*只成分股[^<]*</p>\s*<div class="tags">(.*?)</div>',page,re.S)
-    if not section or section[1] != proof[2]:
+    if not section or section[1] != proof['count']:
         raise ValueError('sw_members_table')
     links = re.findall(r'<a\b[^>]*\bhref="([^"]+)"',section[2])
     members = []
@@ -706,10 +708,22 @@ def sw_members(http, row, day):
         if not match or symbol(match[1]) != match[1]:
             raise ValueError('sw_members_symbol')
         members.append(match[1])
-    total = int(proof[2])
+    total = int(proof['count'])
     if not members or len(set(members)) != len(members) or len(members) > total:
         raise ValueError('sw_members_count')
-    return dict(constituents=sorted(members),constituentsComplete=len(members)==total)
+    detail = dict(constituents=sorted(members),constituentsComplete=len(members)==total)
+    # The publisher reports board-wide flow independently of the visible members.
+    # Require agreement between the summary and the dated flow banner, in CNY hundred-millions.
+    header = re.fullmatch(r'([+−-]?\d{1,6}\.\d{2})\s*亿元', proof['flow'])
+    banners = re.findall(r'最新交易日主力资金净流([入出])\s+(\d{1,6}\.\d{2})\s*亿元\s*'
+                         r'（数据日\s+(\d{4}-\d{2}-\d{2})）', text)
+    if (row.get('netFlow') is None and header and len(banners) == 1 and
+            '主力＝大单与超大单的合计' in text):
+        direction, magnitude, observed_day = banners[0]
+        flow = Decimal(magnitude) * (-1 if direction == '出' else 1)
+        if observed_day == day.isoformat() and flow == Decimal(header[1].replace('−','-')):
+            detail.update(netFlow=int(flow * 100_000_000), netFlowSource='大波浪数据')
+    return detail
 
 
 def constituent_turnover(boards, quotes, halted, day):
