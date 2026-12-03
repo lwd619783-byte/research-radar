@@ -251,6 +251,31 @@ class MarketTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     market.board_net_flow(http,'BK0001',DAY)
 
+    def test_details_follow_the_displayed_codes_at_tied_rank_cutoffs(self):
+        codes = {f'BK{i:04d}':pct for lo,hi,pct in ((1,8,-.03),(8,15,.02),(15,16,0)) for i in range(lo,hi)}
+        rows = [dict(date=str(DAY),code=code,name=code,pct=pct) for code,pct in reversed(list(codes.items()))]
+        days = [DAY]
+        for _ in range(5):
+            days.insert(0,market.prior_session(days[0]))
+
+        def candles(http,code,day,frequency):
+            return {str(d):(100 if d != day else 100*(1+codes[code]),10_000,100*codes[code]) for d in days}
+
+        def timeline(http,secid,name,day,*,board):
+            code = secid.split('.')[1]
+            return [dict(code=code,date=str(day),time=slot,pct=codes[code]) for slot in ('10:30','13:30','15:00')]
+
+        with (patch.object(market,'board_candles',side_effect=candles) as daily,
+              patch.object(market,'em_session_points',side_effect=timeline) as minutes,
+              patch.object(market,'board_net_flow',return_value=500) as flow):
+            result,points = market.em_board_details(MarketHTTP(),rows,DAY,lambda _,read,default=None:read())
+        expected = {'BK0001','BK0002','BK0003','BK0004','BK0005','BK0008','BK0009','BK0010','BK0011','BK0012'}
+        self.assertEqual({call.args[1] for call in daily.call_args_list},expected)
+        self.assertEqual({call.args[1] for call in flow.call_args_list},expected)
+        self.assertEqual([call.args[1] for call in minutes.call_args_list],['90.BK0008','90.BK0001'])
+        self.assertEqual({point['code'] for point in points},{'BK0008','BK0001'})
+        self.assertEqual({row['code'] for row in result if row.get('spark') and row.get('netFlow')==500},expected)
+
     def test_only_complete_dated_membership_and_quotes_prove_board_turnover(self):
         http = MarketHTTP()
         listing = (f'概念板块行情一览 当前数据日期更新于 {DAY} · 共 1 个板块'

@@ -9,7 +9,7 @@ import re
 
 from market_calendar import calendar_data, is_session, known_non_session
 from short_term_merge import contract, sanitize_short_term_text
-from .market import SW_LEVEL_ONE, number, symbol, tradable_name
+from .market import SW_LEVEL_ONE, number, rank_by_change, symbol, tradable_name
 
 
 def _number(x):
@@ -116,8 +116,7 @@ def _rank(quotes, links, reason):
     # No gainers (or decliners) means an empty side, even on a one-sided market.
     result = {}
     for side, sign in (('up', 1), ('down', -1)):
-        selected = sorted((r for r in quotes if r['pct'] * sign > 0),
-                          key=lambda r: (-r['pct'] * sign, r['code']))
+        selected = rank_by_change((r for r in quotes if r['pct'] * sign > 0), sign)
         result[side] = [display(r, pos) for pos, r in enumerate(selected[:5], 1)]
     return result
 

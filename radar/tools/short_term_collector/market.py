@@ -302,6 +302,21 @@ def tradable_name(name):
     return not (re.match(r'^(?:S?\*?ST|N|C)', name) or '退市' in name or name.endswith('退'))
 
 
+def rank_by_change(rows, sign):
+    return sorted(rows, key=lambda row: (-row['pct'] * sign, row['code']))
+
+
+def board_frontier(rows):
+    up = rank_by_change(rows, 1)[:5]
+    down = rank_by_change(rows, -1)[:5]
+    leaders = {row['code']:row for row in up[:1]}
+    laggard = next((row for row in down if row['code'] not in leaders), None)
+    if laggard is not None:
+        leaders[laggard['code']] = laggard
+    remaining = {row['code']:row for row in up + down if row['code'] not in leaders}
+    return list(leaders.values()), list(remaining.values())
+
+
 def enrich_candidates(rows, core, day, series):
     """Query age and prices only for the two ranking frontiers and radar names."""
     checked = set()
@@ -492,8 +507,9 @@ def published_concepts(http, day):
             break
     if not rows or len(rows) != expected:
         raise ValueError('published_concept_incomplete')
-    ordered = sorted(rows.items(), key=lambda pair:(pair[1]['pct'],pair[0]))
-    for board_id, row in dict(ordered[:5] + ordered[-5:]).items():
+    leaders, remaining = board_frontier(rows.values())
+    for row in leaders + remaining:
+        board_id = int(row['code'][2:])
         detail_page = _BoardPage(http.get_text(f'{url}{board_id}.html'))
         detail = ' '.join(detail_page.chunks)
         proof = re.search(r'板块代码\s+(BK\d+)\.DC\s+最新交易日\s+(\d{4}-\d{2}-\d{2})\s+当日涨跌幅\s+([+−\-]?[\d.]+)%', detail)
@@ -530,10 +546,11 @@ def em_board_details(http, rows, day, attempt):
     rows.sort(key=lambda r:(r['pct'], r['code']))
     if not rows:
         return rows, []
-    extremes = {rows[-1]['code'], rows[0]['code']}
-    # Visit the two extremes first. Stop polling a broken feed after two
+    leaders, remaining = board_frontier(rows)
+    extremes = {r['code'] for r in leaders}
+    # Visit the displayed leaders first. Stop polling a broken feed after two
     # consecutive failures, independently for price and flow.
-    selected = {r['code']:r for r in [rows[-1], rows[0], *rows[-5:], *rows[:5]]}
+    selected = {r['code']:r for r in leaders + remaining}
     date_keys = [day]
     for _ in range(5):
         date_keys.insert(0,prior_session(date_keys[0]))
@@ -662,9 +679,9 @@ def sw_industries(http, day, attempt):
 
 
 def sw_extreme_points(http, rows, day, attempt, basis):
-    ordered = sorted(rows, key=lambda r:(r['pct'],r['code']))
+    leaders, _ = board_frontier(rows)
     points = []
-    for row in {r['code']:r for r in (ordered[0],ordered[-1])}.values():
+    for row in leaders:
         def minutes():
             if len(row.get('spark',[])) < 2:
                 raise ValueError('sw_previous_close')
@@ -873,10 +890,11 @@ def _load_board(day, panel, http, warnings):
         warnings.add(err)
         return [], []
     warnings.discard(err)
-    sw = sorted((r for r in result[0] if r['code'].startswith('SW')),key=lambda r:(r['pct'],r['code']))
+    sw = [r for r in result[0] if r['code'].startswith('SW')]
     if sw:
         failures = 0
-        for row in {r['code']:r for r in [sw[-1],sw[0],*sw[-5:],*sw[:5]]}.values():
+        leaders, remaining = board_frontier(sw)
+        for row in leaders + remaining:
             members = attempt('sw_members_missing',lambda:sw_members(http,row,day))
             if members is None:
                 failures += 1
