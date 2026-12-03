@@ -38,6 +38,7 @@ LATE_BOARD_RETRY_TIME = time(20, 20)
 LATE_BOARD_RETRY_CUTOFF = time(20, 27)
 REFRESH_TIME = time(20, 28)
 FINAL_TIME = time(20, 30)
+MARKET_TIMES = ('09:25', '10:30', '13:30', '15:00')
 # Allow two eight-second HTTP attempts and the 1.5-second pace before each.
 BOARD_REQUEST_RESERVE = timedelta(seconds=19)
 
@@ -146,7 +147,7 @@ def evidence(snapshot):
             result[f'observed.{name}'] = value
     for node in row['timeline']:
         detail = node.get('detail')
-        if node['time'] in ('09:25', '10:30', '13:30', '15:00') and isinstance(detail, str) and '暂缺' not in detail:
+        if node['time'] in MARKET_TIMES and isinstance(detail, str) and '暂缺' not in detail:
             result[f"timeline.{node['time']}"] = 1
     for platform in row['ego'].get('platforms', []):
         if type(platform.get('sampleCount')) is int:
@@ -165,7 +166,34 @@ def weaker_same_day(candidate, previous):
     if candidate['meta']['isStale'] and not previous['meta']['isStale']:
         return ['dated_market_unavailable']
     observed = evidence(candidate)
-    return sorted(key for key, value in evidence(previous).items() if observed.get(key, 0) < value)
+    lost = {key for key, value in evidence(previous).items() if observed.get(key, 0) < value}
+    before, after = previous['days'][0], candidate['days'][0]
+
+    def timeline_quotes(row):
+        return Counter((node['time'], part) for node in row['timeline'] if node['time'] in MARKET_TIMES
+                       for part in node['detail'].split('；') if re.fullmatch(r'.+ [+-]\d+\.\d{2}%', part))
+
+    # History stores formatted ticks. Coverage can grow without changing any accepted displayed value.
+    lost.update(f'timeline.{clock}.quotes' for clock, _ in timeline_quotes(before) - timeline_quotes(after))
+    for panel in ('industries', 'concepts'):
+        for side in ('up', 'down'):
+            entries = {(row['code'], row['name']): row for row in after[panel][side]}
+            for row in before[panel][side]:
+                key = f"{panel}.{side}.{row['code']}"
+                corresponding = entries.get((row['code'], row['name']))
+                if corresponding is None:
+                    lost.add(f'{key}.row')
+                    continue
+                for field in ('pct', 'turnover', 'spark', 'netFlow', 'px'):
+                    old = row.get(field)
+                    new = corresponding.get(field)
+                    if old in (None, '', '—', 'X', []):
+                        continue
+                    if field == 'spark' and isinstance(new, list) and new[-len(old):] == old:
+                        continue
+                    if new != old:
+                        lost.add(f'{key}.{field}')
+    return sorted(lost)
 
 
 def now_bj():
@@ -569,7 +597,7 @@ def run_session(args, day, offline, fixture, http, path, preview, receipt, phase
         lost = weaker_same_day(result, history)
         if lost:
             receipt['keptEvidence'] = lost
-            print('本次覆盖低于已验同日快照，保留现有版本。', file=sys.stderr)
+            print('本次同日采集缺少或变更已核实的数据，保留现有版本。', file=sys.stderr)
             if preview:
                 print(json.dumps(result, ensure_ascii=False, allow_nan=False))
             return finish('kept_better_same_day', 3)

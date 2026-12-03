@@ -210,6 +210,73 @@ class ShortTermCollectorTests(unittest.TestCase):
         self.assertEqual(receipt['outcome'], 'kept_better_same_day')
         self.assertIn('breadth.turnover', receipt['keptEvidence'])
 
+    def test_same_day_replacement_with_equal_counts_preserves_original_file(self):
+        market = self.fixture['market']
+        first = market['industries'][0]
+        market['industries'].append({**first, 'code': 'B03', 'name': '样本行业丙',
+                                    'pct': .02, 'amount': None})
+        auction_index = len(market['intraday'])
+        market['intraday'].append(dict(date=self.day.isoformat(), time='09:25', name='上证指数',
+                                       pct=.002, auctionConfirmed=True))
+        source = Path(self.tmp.name) / 'equal-count-fixture.json'
+        source.write_text(json.dumps(self.fixture), encoding='utf-8')
+        command = ['--offline-fixture', str(source), '--output']
+        with (patch('socket.socket', side_effect=AssertionError('network in offline fixture')),
+              redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO())):
+            self.assertEqual(collector.main([*command, str(self.path)]), 0)
+            previous = self.path.read_bytes()
+            cases = {
+                'index-value': [('intraday', 0, {'pct': .010})],
+                'index-name': [('intraday', 0, {'name': '创业板指'})],
+                'auction-index': [('intraday', auction_index, {'name': '创业板指'})],
+                'industry-code': [('industries', 0, {'code': 'B04'})],
+                'concept-code': [('concepts', 0, {'code': 'C02'})],
+                'industry-turnover': [('industries', 0, {'amount': None}),
+                                      ('industries', 2, {'amount': first['amount']})],
+            }
+            for case, edits in cases.items():
+                with self.subTest(case=case):
+                    changed = copy.deepcopy(self.fixture)
+                    for table, index, fields in edits:
+                        changed['market'][table][index].update(fields)
+                    source.write_text(json.dumps(changed), encoding='utf-8')
+                    target = Path(self.tmp.name) / (case + '.json')
+                    target.write_bytes(previous)
+                    receipts = Path(self.tmp.name) / (case + '-receipts')
+                    self.assertEqual(collector.main([*command, str(target),
+                                                     '--receipt-dir', str(receipts)]), 3)
+                    self.assertEqual(target.read_bytes(), previous)
+                    receipt, = receipts.rglob('*.json')
+                    recorded = json.loads(receipt.read_bytes())
+                    self.assertEqual(recorded['outcome'], 'kept_better_same_day')
+                    panel = 'timeline' if edits[0][0] == 'intraday' else edits[0][0]
+                    self.assertTrue(any(label.startswith(panel + '.') for label in recorded['keptEvidence']))
+
+    def test_same_day_can_add_evidence_while_retaining_displayed_facts(self):
+        market = self.fixture['market']
+        market['industries'][1]['amount'] = None
+        previous = self.snapshot(market)
+        prior_board = previous['days'][0]['industries']['down'][0]
+        prior_board['turnover'] = 'X'
+        prior_board['spark'] = prior_board['spark'][-2:]
+        richer = copy.deepcopy(market)
+        # The original 10:30 value still displays as +0.90% after the extra index.
+        richer['intraday'][0]['pct'] = .009001
+        richer['intraday'].insert(0, {**richer['intraday'][0], 'name': '创业板指', 'pct': .012})
+        richer['industries'][1]['amount'] = 2_000_000_000
+        richer['concepts'].append({**richer['concepts'][0], 'code': 'C02',
+                                   'name': '样本新题材', 'pct': .031})
+        richer['events'].append({**richer['events'][0], 'id': 'new-source-event',
+                                 'title': '新增会议', 'source': '同花顺投资日历'})
+        candidate = self.snapshot(richer)
+        day = candidate['days'][0]
+        at_1030 = next(node for node in day['timeline'] if node['time'] == '10:30')
+        self.assertEqual(at_1030['detail'], '创业板指 +1.20%；上证指数 +0.90%')
+        self.assertEqual(day['industries']['down'][0]['turnover'], '20.00 亿')
+        self.assertGreater(len(day['industries']['down'][0]['spark']), len(prior_board['spark']))
+        self.assertCountEqual([row['code'] for row in day['concepts']['up']], ['C01', 'C02'])
+        self.assertEqual(collector.weaker_same_day(candidate, previous), [])
+
     def test_staged_evening_waits_for_sentiment_refresh_and_final_time(self):
         from short_term_collector.ego_sentiment import collect_sentiment
         when = datetime.combine(self.day, time(18, 15), collector.BJ)
