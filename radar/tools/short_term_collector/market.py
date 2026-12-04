@@ -591,7 +591,7 @@ def _board_five_minute_points(http, row, day, prior):
     return points
 
 
-def em_board_details(http, rows, day, attempt, *, recovery=False):
+def em_board_details(http, rows, day, attempt, *, recovery=False, daily_references=None):
     """Enrich only the ranking frontiers, using exactly the same Eastmoney BK identity."""
     if not rows:
         return rows, []
@@ -645,6 +645,8 @@ def em_board_details(http, rows, day, attempt, *, recovery=False):
                 return prior
             prior = attempt('board_daily_missing', daily)
             date_errors = 0 if prior is not None else date_errors+1
+            if prior is not None and daily_references is not None:
+                daily_references[(code, row['name'])] = prior
         else:
             prior = None
         if code in extremes:
@@ -1050,6 +1052,34 @@ class _BoardRecoveryReads:
         return self._read(self.http.get_text, *args, **kwargs)
 
 
+def _recover_leading_board_five_minutes(day, rows, points, daily_references, http, attempt):
+    candidates = _board_candidates(day, rows)
+    leaders = rank_by_change((row for row in candidates if row['pct'] > 0), 1)
+    if not leaders:
+        return points
+    leader = leaders[0]
+    code, name = leader['code'], leader['name']
+    prior = daily_references.get((code, name))
+    if prior is None or sum(row['code'] == code for row in candidates) != 1:
+        return points
+    existing = [point for point in points if isinstance(point, dict) and point.get('code') == code
+                and point.get('date') == day.isoformat() and point.get('time') in BOARD_CLOSE_TIMES]
+    by_clock = {point['time']: point for point in existing}
+    methods = {tuple(point.get(key) for key in ('source', 'basis', 'interval')) for point in existing}
+    if (len(by_clock) != len(existing) or any(point.get('name') != name for point in existing)
+            or methods - {EM_BOARD_MINUTE_METHOD, EM_BOARD_5M_METHOD}
+            or (methods == {EM_BOARD_5M_METHOD} and by_clock.keys() == BOARD_CLOSE_TIMES)):
+        return points
+    five_minutes = attempt('board_intraday_missing', lambda: _board_five_minute_points(http, leader, day, prior), [])
+    recovered = {point['time']: point for point in five_minutes}
+    if recovered.keys() != BOARD_CLOSE_TIMES or any(
+            recovered[clock]['pct'] != point.get('pct') for clock,point in by_clock.items()):
+        return points
+    upgraded = [recovered[point['time']] if isinstance(point, dict) and by_clock.get(point.get('time')) is point
+                else point for point in points]
+    return upgraded + [point for point in five_minutes if point['time'] not in by_clock]
+
+
 def retry_missing_boards(day, raw, http, *, can_read=None, can_start=None):
     """Recover missing lists first, then missing details and minute points for existing lists."""
     revised = dict(raw)
@@ -1097,8 +1127,9 @@ def retry_missing_boards(day, raw, http, *, can_read=None, can_start=None):
         if missing:
             revised[panel] = copies
             selected.extend(missing)
+    daily_references = {}
     if selected:
-        em_board_details(http,selected,day,_record_failures(set()),recovery=True)
+        em_board_details(http,selected,day,_record_failures(set()),recovery=True,daily_references=daily_references)
     # Cap this additional work at two existing frontier codes per panel.
     minute_attempt = _record_failures(set())
     for panel in BOARD_FEEDS:
@@ -1110,6 +1141,10 @@ def retry_missing_boards(day, raw, http, *, can_read=None, can_start=None):
             missing = [point for point in candidate if point['time'] not in accepted]
             if missing:
                 revised['intraday'] = [*revised['intraday'], *missing]
+    if daily_references and isinstance(revised.get('intraday'), list):
+        for panel in BOARD_FEEDS:
+            revised['intraday'] = _recover_leading_board_five_minutes(
+                day, revised.get(panel) or [], revised['intraday'], daily_references, http, minute_attempt)
     return revised
 
 

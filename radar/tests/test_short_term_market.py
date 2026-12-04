@@ -951,6 +951,78 @@ class MarketTests(unittest.TestCase):
         self.assertEqual([point for point in recovered['intraday'] if point['time']=='09:25'],[auction])
         self.assertEqual(len(recovered['intraday']),4)
 
+    def test_confirmed_daily_recovery_can_restore_leading_board_five_minute_points(self):
+        code = 'BK0001'
+        leader = dict(code=code, name='领涨样本', date=str(DAY), pct=.02, netFlow=0)
+        laggard = {**minute_board('BK0002', 98), 'price': 98}
+        clocks = ('10:30', '13:30', '15:00')
+        prices = (100.5, 101.25, 102)
+        auction = dict(date=str(DAY), name=leader['name'], code=code, time='09:25', pct=.0025,
+                       source='eastmoney_trends2', basis='eastmoney_previous_close',
+                       interval='opening_auction', auctionConfirmed=True)
+        minutes = [dict(date=str(DAY), code=code, name=leader['name'], time=clock, pct=price/100-1,
+                        source='eastmoney_trends2', basis='eastmoney_previous_close', interval='1m')
+                   for clock, price in zip(clocks, prices)]
+        low_points = [{**point, 'code': laggard['code'], 'name': laggard['name'], 'pct': price/100-1}
+                      for point, price in zip(minutes, (99.5, 99, 98))]
+
+        for outcome in ('valid', 'no_one_minute', 'wrong_close', 'different_overlap',
+                        'daily_missing', 'cutoff', 'already_verified'):
+            with self.subTest(outcome=outcome):
+                initial = minutes
+                if outcome == 'no_one_minute':
+                    initial = []
+                if outcome == 'already_verified':
+                    initial = [dict(point, source='eastmoney_kline',
+                                    basis='eastmoney_unadjusted_daily_previous_close', interval='5m')
+                               for point in minutes]
+                raw = dict(date=str(DAY), industries=[minute_board('SW801780', 101)],
+                           concepts=[leader, laggard], intraday=[auction, *initial, *low_points])
+                original = json.dumps(raw)
+                operations = []
+
+                def read(url, params):
+                    if url.endswith('/trends2/get'):
+                        self.assertEqual((outcome, params['secid']), ('no_one_minute', '90.'+code))
+                        operations.append('trends')
+                        raise OSError('offline one-minute source unavailable')
+                    self.assertEqual(url, market.KLINE)
+                    self.assertEqual((params['secid'], params['fqt']), ('90.'+code, 0))
+                    operations.append(params['klt'])
+                    if params['klt'] == 101:
+                        bars = [f'{PREVIOUS},100,100']
+                        if outcome != 'daily_missing':
+                            bars.append(f'{DAY},100,102,103,97,50,5000,2,2')
+                    else:
+                        self.assertEqual(params['klt'], 5)
+                        close = 102.01 if outcome == 'wrong_close' else 102
+                        morning = 100.5001 if outcome == 'different_overlap' else prices[0]
+                        bars = [f'{DAY} {clock},100,{price}' for clock, price in zip(
+                            clocks, (morning, prices[1], close))]
+                    return {'data': dict(code=code, market=90, klines=bars)}
+
+                http = MarketHTTP()
+                with patch.object(http, 'get_json', side_effect=read):
+                    recovered = market.retry_missing_boards(
+                        DAY, raw, http, can_read=lambda: outcome != 'cutoff' or not operations)
+                if outcome in ('daily_missing', 'cutoff', 'already_verified'):
+                    self.assertEqual(operations, [101])
+                elif outcome == 'no_one_minute':
+                    self.assertEqual(operations, [101, 'trends', 5])
+                else:
+                    self.assertEqual(operations, [101, 5])
+                self.assertEqual(json.dumps(raw), original)
+                if outcome in ('valid', 'no_one_minute'):
+                    upgraded = recovered['intraday']
+                    self.assertIs(upgraded[0], auction)
+                    self.assertEqual([point for point in upgraded if point['code'] == laggard['code']], low_points)
+                    closing = [point for point in upgraded if point['code'] == code and point['time'] != '09:25']
+                    self.assertEqual([point['time'] for point in closing], list(clocks))
+                    self.assertEqual([point['pct'] for point in closing], [point['pct'] for point in minutes])
+                    self.assertTrue(all(point['interval'] == '5m' for point in closing))
+                else:
+                    self.assertEqual(recovered['intraday'], raw['intraday'])
+
     def test_minute_recovery_keeps_five_minute_series_and_reads_other_frontier(self):
         high, low = minute_board('BK0001',102), minute_board('BK0002',98)
         five_minute = dict(date=str(DAY), name=high['name'], code=high['code'], time='10:30',
