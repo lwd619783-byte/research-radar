@@ -290,7 +290,8 @@ export function thsDiscussionCards({selector, readyOnly = false, position = 0}) 
 
 // Return public paths, or locate a previously selected path in the current DOM.
 // The browser follows the displayed anchor with its own query string.
-export function discoverWorks({platform, track, readyOnly = false, targetPath = null, date, query, now = Date.now()}) {
+export function discoverWorks({platform, track, readyOnly = false, targetPath = null, date, query,
+  excludePaths = [], now = Date.now()}) {
   const pattern = {
     em:/^\/news,[\w-]+,\d+\.html$/i, xq:/^\/\d+\/\d+\/?$/,
     ths:/^\/(?:pid[_/]\d+|[^/]+\/post\/\d+|(?:discussion|article)\/\d+)(?:\.s?html?)?\/?$/,
@@ -304,6 +305,7 @@ export function discoverWorks({platform, track, readyOnly = false, targetPath = 
   };
   const financial = /A\s*股|复盘|收评|收盘|大盘|指数|龙虎榜|涨停|股市|板块|题材|连板|盘后|情绪周期/iu;
   const found = new Map();
+  const excluded = new Set(excludePaths.map(path => path.replace(/\/$/,'')));
   const creatorPath = platform === 'xhs' && track === 'kol' ? location.pathname.replace(/\/$/,'') : '';
   const xhsCreator = /^\/user\/profile\/[a-f\d]{24}$/i.test(creatorPath);
   const xueqiuTimeline = platform === 'xq' && track === 'community' && date;
@@ -345,6 +347,7 @@ export function discoverWorks({platform, track, readyOnly = false, targetPath = 
         !anchor.closest('.timeline__item')?.innerText.includes(query))) continue;
     const url = new URL(anchor.href, location.href);
     if (targetPath && url.pathname !== targetPath) continue;
+    if (excluded.has(url.pathname.replace(/\/$/,''))) continue;
     const sameXueqiu = platform === 'xq' && ['xueqiu.com','www.xueqiu.com'].includes(location.hostname)
       && ['xueqiu.com','www.xueqiu.com'].includes(url.hostname);
     const xhsProfileNote = xhsCreator && url.pathname.startsWith(creatorPath+'/') &&
@@ -495,10 +498,22 @@ async function readPlatform(task, page, platform, spec, date) {
       if (controlError(error)) throw error;
     }
     let results;
+    const searchArgs = {...discoveryArgs,query,excludePaths:links};
     try {
       await sample(track,false);
       if (!loaded) return links;
-      results = await active.evaluate(discoverWorks,{...discoveryArgs,query});
+      results = await active.evaluate(discoverWorks,searchArgs);
+      if (!results.length) {
+        // The search marker can appear before its discussion cards are rendered.
+        try {
+          await active.waitForFunction(discoverWorks,{...searchArgs,readyOnly:true},{timeout:budget(2800)});
+        } catch (error) {
+          if (controlError(error) || !timedOut(error)) throw error;
+        }
+        await sample(track,false);
+        if (!await active.evaluate(xueqiuSearchReady,{query})) return links;
+        results = await active.evaluate(discoverWorks,searchArgs);
+      }
     } catch (error) {
       if (controlError(error) || !timedOut(error)) throw error;
       return links;

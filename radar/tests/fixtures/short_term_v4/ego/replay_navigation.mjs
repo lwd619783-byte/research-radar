@@ -41,6 +41,7 @@ class FakePage {
     this.changedXhsResults = changedXhsResults;
     this.fixedXueqiu = fixedXueqiu;
     this.xqSearch = xqSearch;
+    this.xqResultsReady = xqSearch !== 'delayed_results';
     this.xqSearchActions = [];
     this.thsTargets = thsTargets;
     this.thsReady = false;
@@ -94,6 +95,7 @@ class FakePage {
   }
 
   async evaluate(fn, args) {
+    if (fn === xueqiuSearchReady) return this.xqSearch !== 'no_marker';
     if (fn === thsDiscussionCards) {
       assert.equal(this.address,thsFeed);
       return this.thsTargets.map((_,index)=>index);
@@ -136,9 +138,10 @@ class FakePage {
         if (args.query === undefined) return this.xqSearch === 'empty_timeline' ? [] : xqWorks;
         assert.equal(args.query,'复盘');
         this.xqSearchActions.push('filtered_links');
-        if (this.xqSearch === 'unchanged') return [...xqWorks].reverse();
+        if (this.xqSearch === 'unchanged' || !this.xqResultsReady) return [];
         if (this.xqSearch === 'empty_timeline') return xqSearchWorks.slice(0,2);
-        return [xqSearchWorks[0],xqWorks[0],...xqSearchWorks.slice(1)];
+        assert.deepEqual(args.excludePaths,xqWorks);
+        return xqSearchWorks;
       }
       if (args.platform === 'xhs' && args.track === 'hot' && this.xhsReloadDelay !== null) {
         if (!args.targetPath) {
@@ -188,6 +191,19 @@ class FakePage {
   }
 
   async waitForFunction(fn,args,opts) {
+    if (fn === discoverWorks && args.platform === 'xq' && args.query) {
+      assert.equal(args.readyOnly,true);
+      assert.ok(opts.timeout > 0 && opts.timeout <= 2800);
+      assert.deepEqual(args.excludePaths,xqWorks);
+      this.xqSearchActions.push('wait_for_new_links');
+      if (this.xqSearch === 'unchanged') {
+        this.clock.value += opts.timeout;
+        throw Error('Search results timed out');
+      }
+      this.clock.value += 1000;
+      this.xqResultsReady = true;
+      return true;
+    }
     if (fn === discoverWorks && args.platform === 'xq' && this.xqSearch === 'empty_timeline') {
       assert.equal(args.readyOnly,true);
       assert.ok(opts.timeout > 0 && opts.timeout <= 6500);
@@ -429,6 +445,15 @@ test('an empty Xueqiu timeline leaves enough time for the confirmed native searc
   assert.deepEqual(result.xq.comments.map(row=>row.text),['详情页复盘评论 '+xqSearchWorks[0]]);
 });
 
+test('Xueqiu waits for new discussion links after the search marker appears', async () => {
+  const {result,page} = await replay({fail:() => false,xqSearch:'delayed_results'});
+  assert.deepEqual(page.xqSearchActions,
+    ['visible','复盘','Enter','await_results','filtered_links','wait_for_new_links','filtered_links']);
+  assert.equal(result.xq.trackDetails.community.searchCandidates,4);
+  assert.ok(page.navigations.has(new URL(xqSearchWorks[0],platforms.xq.seeds[0]).href));
+  assert.equal(result.xq.comments[0].text,'详情页复盘评论 '+xqSearchWorks[0]);
+});
+
 for (const state of ['no_marker','press_timeout','unchanged']) {
   test('Xueqiu preserves the stock timeline when search returns '+state, async () => {
     const {page,result} = await replay({fail:() => false,xqSearch:state});
@@ -483,6 +508,8 @@ test('Xueqiu search admits only visible first-party time links owned by matching
     getComputedStyle:node=>({visibility:node.visibility || 'visible'})};
   const paths = runInNewContext(`(${discoverWorks.toString()})(options)`,context);
   assert.deepEqual(Array.from(paths),['/123/450']);
+  const waiting = {...context,options:{...options,excludePaths:['/123/450/'],readyOnly:true}};
+  assert.equal(runInNewContext(`(${discoverWorks.toString()})(options)`,waiting),false);
 });
 
 test('stock bar reply counts prioritize readable discussions without discarding unknown rows', () => {
