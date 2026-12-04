@@ -3,9 +3,11 @@ from datetime import date, datetime
 import io
 import json
 from pathlib import Path
+from ssl import SSLEOFError
 import sys
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError, URLError
 
 RADAR = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(RADAR / 'scripts'), str(RADAR / 'tools')]
@@ -180,6 +182,50 @@ class MarketTests(unittest.TestCase):
             syms[100] = syms[99]
             with self.assertRaises(ValueError):
                 market.sina_inventory(http)
+
+    def test_sina_inventory_rereads_one_tls_interrupted_page(self):
+        symbols = [f'bj92{index:04d}' for index in range(200)] + ['sh600000', 'sz000001']
+        for failure in ('none', 'second_tls', 'http_rejection', 'invalid_identity'):
+            with self.subTest(failure=failure):
+                pages = []
+                cache = {}
+
+                def answer(url, params, headers):
+                    if url.endswith('Count'):
+                        return str(len(symbols))
+                    page = params['page']
+                    first_read = page not in pages
+                    pages.append(page)
+                    if page == 2 and first_read:
+                        if failure == 'http_rejection':
+                            raise HTTPError(url, 429, 'Too Many Requests', None, None)
+                        raise URLError(SSLEOFError())
+                    if page == 3 and failure == 'second_tls':
+                        raise SSLEOFError()
+                    start = (page - 1) * 100
+                    rows = [dict(symbol=symbol, code=symbol[2:]) for symbol in symbols[start:start + 100]]
+                    if page == 3 and failure == 'invalid_identity':
+                        rows[0]['code'] = '600001'
+                    return rows
+
+                http = MarketHTTP()
+                with (patch.object(http, 'get_json', side_effect=answer),
+                      patch.object(market.time, 'sleep') as sleep):
+                    if failure == 'none':
+                        self.assertEqual(len(market.sina_inventory(http, cached_pages=cache)), len(symbols))
+                    else:
+                        error = {'second_tls': SSLEOFError, 'http_rejection': HTTPError,
+                                 'invalid_identity': ValueError}[failure]
+                        with self.assertRaises(error):
+                            market.sina_inventory(http, cached_pages=cache)
+                    if failure == 'http_rejection':
+                        self.assertEqual(pages, [1, 2])
+                        self.assertEqual(list(cache), [(len(symbols), 1)])
+                        sleep.assert_not_called()
+                    else:
+                        self.assertEqual(pages, [1, 2, 2, 3])
+                        self.assertEqual((len(symbols), 3) in cache, failure == 'none')
+                        sleep.assert_called_once_with(1.5)
 
     def test_index_minute_fallback_requires_two_dates_and_does_not_invent_auction(self):
         payload = {'data':{'sh000001':{'data':{'date':'20261124','data':[

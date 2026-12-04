@@ -9,7 +9,9 @@ from html.parser import HTMLParser
 import json
 import math
 import re
+from ssl import SSLEOFError
 import time
+from urllib.error import URLError
 
 from market_calendar import calendar_data, is_session
 from .http_client import PublicHttp
@@ -112,11 +114,24 @@ def sina_inventory(http, beijing_only=False, cached_pages=None):
     universe = {}
     cache = {} if cached_pages is None else cached_pages
     last = ''
+    retry_available = True
     for page in range(1, (total + 99) // 100 + 1):
-        if (total, page) not in cache:
-            cache[total, page] = http.get_json(SINA_MARKET + 'getHQNodeData',
-                                 params=dict(**params, page=page, num=100, sort='symbol', asc=1), headers=SINA_HEADERS)
-        data = cache[total, page]
+        key = total, page
+        if key in cache:
+            data = cache[key]
+        else:
+            url = SINA_MARKET + 'getHQNodeData'
+            page_params = dict(**params, page=page, num=100, sort='symbol', asc=1)
+            try:
+                data = http.get_json(url, params=page_params, headers=SINA_HEADERS)
+            except (SSLEOFError, URLError) as error:
+                cause = error.reason if isinstance(error, URLError) else error
+                if not retry_available or not isinstance(cause, SSLEOFError):
+                    raise
+                # A dropped TLS connection can affect one page of an otherwise valid directory.
+                retry_available = False
+                time.sleep(1.5)
+                data = http.get_json(url, params=page_params, headers=SINA_HEADERS)
         if not isinstance(data, list) or len(data) != min(100, total - len(universe)):
             raise ValueError('sina_inventory_page')
         for item in data:
@@ -125,6 +140,7 @@ def sina_inventory(http, beijing_only=False, cached_pages=None):
                 raise ValueError('sina_inventory_identity')
             last = item['symbol']
             universe[sym] = {}
+        cache[key] = data
         if beijing_only and not last.startswith('bj'):
             beijing = {s:{} for s in universe if s.endswith('.BJ')}
             if not beijing:
