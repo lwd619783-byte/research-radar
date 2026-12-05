@@ -496,6 +496,16 @@ def jin10_events(day, http, *, coverage=None):
         title, stamp, stars = text(row.get('title')), text(row.get('pub_time')), row.get('star')
         eligible = type(stars) is int and stars in (3, 4, 5) and title.startswith(('美国', '中国'))
         try:
+            published_date = date.fromisoformat(stamp)
+        except ValueError:
+            pass
+        else:
+            # Date-only schedules establish a day but no announced release time.
+            dates.append(published_date)
+            continue
+        try:
+            if not re.match(r'\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}', stamp):
+                raise ValueError('invalid calendar release time')
             moment = datetime.fromisoformat(stamp)
             moment = moment.replace(tzinfo=BJ) if moment.tzinfo is None else moment.astimezone(BJ)
         except (ValueError, OverflowError):

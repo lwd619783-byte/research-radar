@@ -452,6 +452,27 @@ class EventTests(unittest.TestCase):
                          ['中国定稿之后', '美国窗口末日'])
         self.assertFalse(any('金十' in line for line in result['warnings']))
 
+    def test_calendar_date_only_records_do_not_acquire_a_midnight_release(self):
+        tentative = dict(title='中国日期已定时间待核', pub_time='2026-11-26', star=5)
+        explicit_midnight = dict(title='美国明确零时例项', pub_time='2026-11-27 00:00', star=4)
+        coverage_only = self.collect_calendar(DAY, [tentative])
+        coverage = coverage_only['jin10Coverage']
+        self.assertEqual((coverage['status'], coverage['forwardDatedRows'], coverage['eligibleForwardRows']),
+                         ('no_forward_evidence', 1, 0))
+        self.assertFalse(any(event['category'] == 'macro' for event in coverage_only['events']))
+
+        result = self.collect_calendar(DAY, [tentative, explicit_midnight])
+        self.assertEqual(result['jin10Coverage']['eligibleForwardRows'], 1)
+        macros = [event for event in result['events'] if event['category'] == 'macro']
+        self.assertEqual([event['title'] for event in macros], [explicit_midnight['title']])
+        self.assertIn('00:00', macros[0]['focus'])
+
+        for stamp in ('2026-11-26+08:00', '2026-11-26 15'):
+            with self.subTest(stamp=stamp):
+                invalid = self.collect_calendar(DAY, [dict(tentative, pub_time=stamp)])
+                self.assertEqual(invalid['jin10Coverage']['status'], 'unavailable')
+                self.assertFalse(any(event['category'] == 'macro' for event in invalid['events']))
+
     def test_only_unusable_or_undated_calendar_rows_cannot_imply_future_macro_coverage(self):
         future_low_star = dict(title='中国低星例项', pub_time='2026-11-27 18:00', star=2)
         undated = dict(title='德国日期待核', pub_time='', star=5)
