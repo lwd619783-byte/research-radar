@@ -32723,14 +32723,14 @@
       ]
     },
     {
-      "generatedAt": "2026-12-04T12:21+08:00",
+      "generatedAt": "2026-12-04T18:18+08:00",
       "proof": {
         "state": "success",
-        "productionSHA": "1eca659a67758d32705ed1afa7a72cafcaa3cbba",
-        "deploymentUrl": "https://vercel.com/lkdmkl/research-radar/G6o8mRmNdJhs4UHG8FYN64upxoqm",
-        "reportedAt": "2026-12-04T04:21:34Z",
+        "productionSHA": "6597cc5d92e6a03a34ad46ef5d692d49950461bf",
+        "deploymentUrl": "https://vercel.com/lkdmkl/research-radar/93YT1YjCTpQzqftKijPUm1jnf5ps",
+        "reportedAt": "2026-12-04T10:19:00Z",
         "sourceSHA": "551b2d79c55be3faf9b84f305de337341d3109cc",
-        "dataSHA256": "047146889fef91f16a1605a9d5fc6bb91b63471f192c7d69339134764378aa09"
+        "dataSHA256": "105c8cb61b61d26c578698b3fba44f829dcc0717719344e4f87f894b57367d8a"
       },
       "companies": [
         {
@@ -32748,11 +32748,11 @@
             "timezone": "Asia/Shanghai",
             "time_note": "10/31已披露2026Q3；下一期官方日期待定"
           },
-          "close": 276.0,
-          "date": "2026-12-03",
+          "close": 281.0,
+          "date": "2026-12-04",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": -0.01383,
+          "r1d": 0.01808,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -32826,11 +32826,11 @@
             "timezone": "Asia/Hong_Kong",
             "time_note": "10/28 Q3已正式披露；下一期日期待官方确认"
           },
-          "close": 96.4,
-          "date": "2026-12-03",
+          "close": 87.7,
+          "date": "2026-12-04",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": 0.02553,
+          "r1d": -0.09025,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -32865,11 +32865,11 @@
             "timezone": "Asia/Shanghai",
             "time_note": "10/31已披露2026Q3；下一期官方日期待定"
           },
-          "close": 39.1,
-          "date": "2026-12-03",
+          "close": 39.3,
+          "date": "2026-12-04",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": -0.00887,
+          "r1d": 0.00512,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -32942,11 +32942,11 @@
             "timezone": "Asia/Shanghai",
             "time_note": "10/30已披露2026Q3；下一期官方日期待定"
           },
-          "close": 549.0,
-          "date": "2026-12-03",
+          "close": 548.9,
+          "date": "2026-12-04",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": -0.03072,
+          "r1d": -0.00024,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -33019,11 +33019,11 @@
             "timezone": "Asia/Seoul",
             "time_note": "10/28已披露Q3初步结果；下一期日期待官方确认"
           },
-          "close": 1337000,
-          "date": "2026-12-03",
+          "close": 1253000,
+          "date": "2026-12-04",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": 0.03563,
+          "r1d": -0.06283,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -33100,11 +33100,11 @@
             "timezone": "Asia/Shanghai",
             "time_note": "2026Q3已于10/28披露；下一期日期待定"
           },
-          "close": 33.0,
-          "date": "2026-12-03",
+          "close": 30.35,
+          "date": "2026-12-04",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": -0.00212,
+          "r1d": -0.0803,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -33139,11 +33139,11 @@
             "timezone": "Asia/Shanghai",
             "time_note": "2026Q3已于10/28披露；下一期日期待定"
           },
-          "close": 220.7,
-          "date": "2026-12-03",
+          "close": 199.0,
+          "date": "2026-12-04",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": 0.00712,
+          "r1d": -0.09807,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -33178,11 +33178,11 @@
             "timezone": "",
             "time_note": "下期披露日期尚待公告"
           },
-          "close": 151.7,
-          "date": "2026-12-03",
+          "close": 142.3,
+          "date": "2026-12-04",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": -0.00843,
+          "r1d": -0.06196,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -33219,11 +33219,11 @@
             "timezone": "Asia/Taipei",
             "time_note": "10/28已披露完整Q3；下期日期待官方确认"
           },
-          "close": 4595,
-          "date": "2026-12-03",
+          "close": 4470,
+          "date": "2026-12-04",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": 0.09928,
+          "r1d": -0.0272,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -33261,11 +33261,11 @@
             "timezone": "Asia/Shanghai",
             "time_note": "2026Q3已于10/28披露；下一期日期待定"
           },
-          "close": 91.44,
-          "date": "2026-12-03",
+          "close": 85.16,
+          "date": "2026-12-04",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": -0.01614,
+          "r1d": -0.06868,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -33300,11 +33300,11 @@
             "timezone": "",
             "time_note": "下期披露日期尚待公告"
           },
-          "close": 88.56,
-          "date": "2026-12-03",
+          "close": 79.7,
+          "date": "2026-12-04",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": 0.04164,
+          "r1d": -0.10005,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -33339,11 +33339,11 @@
             "timezone": "",
             "time_note": ""
           },
-          "close": 26.5,
-          "date": "2026-12-03",
+          "close": 23.56,
+          "date": "2026-12-04",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": -0.006,
+          "r1d": -0.11094,
           "financial": {
             "status": null,
             "basis": "half_year",
@@ -33378,11 +33378,11 @@
             "timezone": "Asia/Tokyo",
             "time_note": "11/5已披露FY2027Q2；下一期发布日期待定。"
           },
-          "close": 2747,
-          "date": "2026-12-03",
+          "close": 2480,
+          "date": "2026-12-04",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": 0.0697,
+          "r1d": -0.09701,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -33420,11 +33420,11 @@
             "timezone": "Asia/Shanghai",
             "time_note": "10/30已披露2026Q3；下一期官方日期待定"
           },
-          "close": 140.2,
-          "date": "2026-12-03",
+          "close": 131.7,
+          "date": "2026-12-04",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": -0.01365,
+          "r1d": -0.06056,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -33459,11 +33459,11 @@
             "timezone": "",
             "time_note": "下期披露日期尚待公告"
           },
-          "close": 254.5,
-          "date": "2026-12-03",
+          "close": 240.4,
+          "date": "2026-12-04",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": -0.03962,
+          "r1d": -0.0554,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -33498,11 +33498,11 @@
             "timezone": "Asia/Shanghai",
             "time_note": "10/30已披露2026Q3；下一期官方日期待定"
           },
-          "close": 76.7,
-          "date": "2026-12-03",
+          "close": 70.41,
+          "date": "2026-12-04",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": -0.01477,
+          "r1d": -0.08201,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -33537,11 +33537,11 @@
             "timezone": "",
             "time_note": "下期披露日期尚待公告"
           },
-          "close": 38.81,
-          "date": "2026-12-03",
+          "close": 36.16,
+          "date": "2026-12-04",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": -0.01071,
+          "r1d": -0.06828,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -33778,11 +33778,11 @@
             "timezone": "Asia/Shanghai",
             "time_note": "10/29已披露2026Q3；下一期官方日期待定"
           },
-          "close": 158.5,
-          "date": "2026-12-03",
+          "close": 140.2,
+          "date": "2026-12-04",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": 0.01773,
+          "r1d": -0.11523,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -33817,11 +33817,11 @@
             "timezone": "Asia/Shanghai",
             "time_note": "10/30已披露2026Q3；下一期官方日期待定"
           },
-          "close": 214.1,
-          "date": "2026-12-03",
+          "close": 196.5,
+          "date": "2026-12-04",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": -0.03532,
+          "r1d": -0.08238,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -33856,11 +33856,11 @@
             "timezone": "Asia/Shanghai",
             "time_note": "10/31已披露2026Q3；下一期官方日期待定"
           },
-          "close": 821.0,
-          "date": "2026-12-03",
+          "close": 792.0,
+          "date": "2026-12-04",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": 0.01411,
+          "r1d": -0.03536,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -33895,11 +33895,11 @@
             "timezone": "Asia/Shanghai",
             "time_note": "10/30已披露2026Q3；下一期官方日期待定"
           },
-          "close": 484.1,
-          "date": "2026-12-03",
+          "close": 440.0,
+          "date": "2026-12-04",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": -0.02119,
+          "r1d": -0.09115,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -33934,11 +33934,11 @@
             "timezone": "Asia/Shanghai",
             "time_note": "10/30已披露2026Q3；下一期官方日期待定"
           },
-          "close": 20.79,
-          "date": "2026-12-03",
+          "close": 20.05,
+          "date": "2026-12-04",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": 0.00048,
+          "r1d": -0.03559,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -33975,9 +33975,9 @@
           },
           "close": 133.4,
           "date": "2026-12-03",
-          "source": "yahoo-meta-close",
+          "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": null,
+          "r1d": 0.03701,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -34092,11 +34092,11 @@
             "timezone": "",
             "time_note": ""
           },
-          "close": 51.29,
-          "date": "2026-12-03",
+          "close": 50.29,
+          "date": "2026-12-04",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": 0.00117,
+          "r1d": -0.0195,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -34131,11 +34131,11 @@
             "timezone": "Asia/Shanghai",
             "time_note": "10/29已披露2026Q3；下一期官方日期待定"
           },
-          "close": 24.87,
-          "date": "2026-12-03",
+          "close": 24.03,
+          "date": "2026-12-04",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": -0.00281,
+          "r1d": -0.03378,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -34212,9 +34212,9 @@
           },
           "close": 237.9,
           "date": "2026-12-03",
-          "source": "yahoo-meta-close",
+          "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": null,
+          "r1d": 0.02125,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -34248,11 +34248,11 @@
             "timezone": "",
             "time_note": "2026Q3已于10/24披露；下一期日期待定"
           },
-          "close": 110.7,
-          "date": "2026-12-03",
+          "close": 113.0,
+          "date": "2026-12-04",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": -0.00833,
+          "r1d": 0.02115,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -34326,11 +34326,11 @@
             "timezone": "Asia/Shanghai",
             "time_note": "2026Q3已于10月27日正式披露；下一次财报日期尚未核实，保留待定。"
           },
-          "close": 39.39,
-          "date": "2026-12-03",
+          "close": 36.65,
+          "date": "2026-12-04",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": 0.0069,
+          "r1d": -0.06956,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -34365,11 +34365,11 @@
             "timezone": "",
             "time_note": "下期披露日期尚待公告"
           },
-          "close": 10.59,
-          "date": "2026-12-03",
+          "close": 10.27,
+          "date": "2026-12-04",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": 0.0,
+          "r1d": -0.03022,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -36596,31 +36596,31 @@
           "kind": "company",
           "symbol": "ENR.DE",
           "metric": "r5",
-          "status": "missing"
+          "status": "complete"
         },
         {
           "kind": "company",
           "symbol": "ENR.DE",
           "metric": "r20",
-          "status": "missing"
+          "status": "complete"
         },
         {
           "kind": "company",
           "symbol": "ENR.DE",
           "metric": "r60",
-          "status": "missing"
+          "status": "complete"
         },
         {
           "kind": "company",
           "symbol": "ENR.DE",
           "metric": "ytd",
-          "status": "missing"
+          "status": "complete"
         },
         {
           "kind": "company",
           "symbol": "ENR.DE",
           "metric": "high52",
-          "status": "missing"
+          "status": "complete"
         },
         {
           "kind": "company",
@@ -36632,7 +36632,7 @@
           "kind": "company",
           "symbol": "ENR.DE",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
@@ -36992,31 +36992,31 @@
           "kind": "company",
           "symbol": "SU.PA",
           "metric": "r5",
-          "status": "missing"
+          "status": "complete"
         },
         {
           "kind": "company",
           "symbol": "SU.PA",
           "metric": "r20",
-          "status": "missing"
+          "status": "complete"
         },
         {
           "kind": "company",
           "symbol": "SU.PA",
           "metric": "r60",
-          "status": "missing"
+          "status": "complete"
         },
         {
           "kind": "company",
           "symbol": "SU.PA",
           "metric": "ytd",
-          "status": "missing"
+          "status": "complete"
         },
         {
           "kind": "company",
           "symbol": "SU.PA",
           "metric": "high52",
-          "status": "missing"
+          "status": "complete"
         },
         {
           "kind": "company",
@@ -37028,7 +37028,7 @@
           "kind": "company",
           "symbol": "SU.PA",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
