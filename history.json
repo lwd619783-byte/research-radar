@@ -32724,14 +32724,14 @@
       ]
     },
     {
-      "generatedAt": "2026-12-07T06:54+08:00",
+      "generatedAt": "2026-12-07T08:49+08:00",
       "proof": {
         "state": "success",
-        "productionSHA": "74bf6dc113b1f014b73b73c26c94fda07e01686d",
-        "deploymentUrl": "https://vercel.com/lkdmkl/research-radar/xhmczmG1QkARv6MU3nXbaTVPCUBD",
-        "reportedAt": "2026-12-06T22:54:33Z",
+        "productionSHA": "a1231a9fdc5bc500134c4d03e669f4801a167d4d",
+        "deploymentUrl": "https://vercel.com/lkdmkl/research-radar/7XqCANXXpTijjuR3QA4ZS6cFyhLn",
+        "reportedAt": "2026-12-07T00:49:24Z",
         "sourceSHA": "551b2d79c55be3faf9b84f305de337341d3109cc",
-        "dataSHA256": "7f1662ebf94c2ca79083bd1a93d13ba028fa230f11b36a086c122878c97b7a9a"
+        "dataSHA256": "00d596c8a4bdd563f23d7e0e448cacc493b42be5cdfdbda1b2fa7b45e2019796"
       },
       "companies": [
         {
@@ -35050,7 +35050,7 @@
           "kind": "company",
           "symbol": "000660.KS",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
@@ -35644,7 +35644,7 @@
           "kind": "company",
           "symbol": "3110.T",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
