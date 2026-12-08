@@ -1,21 +1,21 @@
 {
   "schemaVersion": 3,
   "sourceSHA": "551b2d79c55be3faf9b84f305de337341d3109cc",
-  "runId": "47798283695",
-  "fixedClock": "2026-12-07T18:19:14.747503+08:00",
+  "runId": "47956588104",
+  "fixedClock": "2026-12-08T08:52:19.077644+08:00",
   "priceDateRange": [
-    "2026-12-04",
-    "2026-12-07"
+    "2026-12-07",
+    "2026-12-08"
   ],
-  "dataSHA256": "457f67cee31213e471154538cdbb0249b06c4acd7a4b7916f0a7724543d5ced1",
+  "dataSHA256": "9b4848014a9160246e7704901396536b39a39395b8f86ccaeb24ec70388c1fed",
   "blockers": [],
-  "historySHA256": "8450ffd0dbcd492fd677a26c876708344d07468c5624d5faa2526d985985234b",
+  "historySHA256": "26f22a17488d146d9f1c426e4c07673401e834280bf2b7c8d7ac6309da305540",
   "files": {
-    "index.html": "e34e7ec44e4a8da7a241e57d28d07624d7ec46b11cf17324e44a61808e82a0e7",
-    "version.json": "62a4bcd8ef94e9d8bd4020064b7298854fac68e9613717ca1547248c10bb84dd",
-    "robots.txt": "331ea9090db0c9f6f597bd9840fd5b171830f6e0b3ba1cb24dfa91f0c95aedc1"
+    "robots.txt": "331ea9090db0c9f6f597bd9840fd5b171830f6e0b3ba1cb24dfa91f0c95aedc1",
+    "index.html": "aff06aac5eef35ed5c15e4e72cacd11dbe583c98983ea756679118b5204964ad",
+    "version.json": "dfdef69400bcfb1c26a13206ae766954ebc9784a5586780ee05303dd67f220d5"
   },
-  "researchSnapshotSHA256": "e54fc2b60da7aaa7377a102042ca9f8e2e0a93ea08eb48347cdccff3743ed9df",
+  "researchSnapshotSHA256": "bbb3293aabb13352de633c65c6172a8db3d77d152566e03ceec16a30819b935c",
   "notion": {
     "source": "notion",
     "requests": {
@@ -54,8 +54,8 @@
         "substituted": 0
       },
       "daily": {
-        "fetched": 56,
-        "used": 56,
+        "fetched": 57,
+        "used": 57,
         "excluded": 0,
         "quarantined": 0,
         "substituted": 0
@@ -74,11 +74,11 @@
   },
   "scheduleAdmission": {
     "kind": "external_schedule",
-    "slot": "weekday-1815",
-    "plannedAt": "2026-12-07T18:15:00+08:00",
+    "slot": "weekday-0845",
+    "plannedAt": "2026-12-08T08:45:00+08:00",
     "schemaVersion": 1,
     "sourceSHA": "551b2d79c55be3faf9b84f305de337341d3109cc",
-    "runId": "47798283695",
-    "createdAt": "2026-12-07T18:15:20+08:00"
+    "runId": "47956588104",
+    "createdAt": "2026-12-08T08:45:19+08:00"
   }
 }
