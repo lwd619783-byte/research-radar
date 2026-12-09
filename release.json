@@ -1,21 +1,21 @@
 {
   "schemaVersion": 3,
   "sourceSHA": "551b2d79c55be3faf9b84f305de337341d3109cc",
-  "runId": "48227072124",
-  "fixedClock": "2026-12-09T12:22:09.929461+08:00",
+  "runId": "48279216112",
+  "fixedClock": "2026-12-09T18:19:28.033139+08:00",
   "priceDateRange": [
     "2026-12-08",
     "2026-12-09"
   ],
-  "dataSHA256": "41d74861226879519d420c99fb2afb4e4c00480dee926cf48de750812f35fc81",
+  "dataSHA256": "e84445f82d84dbafd1409b123193941e8ae51c592e8d298b7f9940d7753842fe",
   "blockers": [],
-  "historySHA256": "2be8d383a8eb8db311dda0dae50816262e0b4eb5d0248bad4f0cf1840f954625",
+  "historySHA256": "e8e663d1110593a959b42ea105a17ab1e43412235b1db6f3aeb9ecf1880a9a74",
   "files": {
     "robots.txt": "331ea9090db0c9f6f597bd9840fd5b171830f6e0b3ba1cb24dfa91f0c95aedc1",
-    "index.html": "aadef4ba2a396129c9a3091a4ad5bf33e0162ccddfb1f58c02ef2df7b99c8224",
-    "version.json": "508637ab51effbf4ca6fc53635e3c79667a9333b185deb6dbdcdd4ebd6bf3d1e"
+    "index.html": "384efc4be49628cc84bbc9b53e586a7507b8208003a3ec03ed1cef5295c870be",
+    "version.json": "838350ee8ad6a22d3d179e9c65707e76462c67981799939418579be908ba225a"
   },
-  "researchSnapshotSHA256": "90f6f0ad0baf0b0ef6d2ec1aba86d503d5fdd045cff73fc0c3dec954dab438da",
+  "researchSnapshotSHA256": "828aee7c2cc1d2e9862c5adae025820f0a07cfe22ef62372d39784bc09ab3ca9",
   "notion": {
     "source": "notion",
     "requests": {
@@ -54,8 +54,8 @@
         "substituted": 0
       },
       "daily": {
-        "fetched": 59,
-        "used": 59,
+        "fetched": 60,
+        "used": 60,
         "excluded": 0,
         "quarantined": 0,
         "substituted": 0
@@ -74,11 +74,11 @@
   },
   "scheduleAdmission": {
     "kind": "external_schedule",
-    "slot": "weekday-1215",
-    "plannedAt": "2026-12-09T12:15:00+08:00",
+    "slot": "weekday-1815",
+    "plannedAt": "2026-12-09T18:15:00+08:00",
     "schemaVersion": 1,
     "sourceSHA": "551b2d79c55be3faf9b84f305de337341d3109cc",
-    "runId": "48227072124",
-    "createdAt": "2026-12-09T12:15:20+08:00"
+    "runId": "48279216112",
+    "createdAt": "2026-12-09T18:15:18+08:00"
   }
 }
