@@ -1,21 +1,21 @@
 {
   "schemaVersion": 3,
   "sourceSHA": "551b2d79c55be3faf9b84f305de337341d3109cc",
-  "runId": "48684346566",
-  "fixedClock": "2026-12-11T08:51:17.813313+08:00",
+  "runId": "48711842829",
+  "fixedClock": "2026-12-11T12:22:30.682430+08:00",
   "priceDateRange": [
     "2026-12-10",
     "2026-12-11"
   ],
-  "dataSHA256": "404fe50d8fb8449d51425e55fbace6e99b0f3f14a9e42f1eb4a752083841b6bf",
+  "dataSHA256": "965ee673c7a35d764b18eda13410d752b873352209eec8167c8530bb6cc77e36",
   "blockers": [],
-  "historySHA256": "032dfbb25808c861a7861168e8c271bdeb3e5f47c4edda7d0d2150d84d9bbe1b",
+  "historySHA256": "5d4bed1d80402891a51ebc6cea0805056460b4d80a489e8d7c9b93cdb3604b10",
   "files": {
-    "index.html": "9cadf101ee4a994a3282782b84934cb5f2803359719a8d7ad4299d432d2dbe41",
-    "version.json": "a547817344a7a62a395ae5e72353f5903c224000a9907ab2714aa3aecec612a8",
-    "robots.txt": "331ea9090db0c9f6f597bd9840fd5b171830f6e0b3ba1cb24dfa91f0c95aedc1"
+    "robots.txt": "331ea9090db0c9f6f597bd9840fd5b171830f6e0b3ba1cb24dfa91f0c95aedc1",
+    "index.html": "0c904fe9816448e32b155d58ee6dc47199bcc49911f73d83bbe8814abf8852a4",
+    "version.json": "b40c715b69fe3071281269d250715667718689f693884ab6ed16c8a2bb06d5f0"
   },
-  "researchSnapshotSHA256": "01e9bc23101ef4e03a3c9167da3d24342dbf1405ce3c3806e0a37a837c0f520d",
+  "researchSnapshotSHA256": "e5e8e994ad85404334856cc03fab503931504e7136f7f0a9daa1aef93e23b198",
   "notion": {
     "source": "notion",
     "requests": {
@@ -47,15 +47,15 @@
         "substituted": 0
       },
       "financials": {
-        "fetched": 77,
-        "used": 77,
+        "fetched": 78,
+        "used": 78,
         "excluded": 0,
         "quarantined": 0,
         "substituted": 0
       },
       "daily": {
-        "fetched": 62,
-        "used": 62,
+        "fetched": 63,
+        "used": 63,
         "excluded": 0,
         "quarantined": 0,
         "substituted": 0
@@ -74,11 +74,11 @@
   },
   "scheduleAdmission": {
     "kind": "external_schedule",
-    "slot": "weekday-0845",
-    "plannedAt": "2026-12-11T08:45:00+08:00",
+    "slot": "weekday-1215",
+    "plannedAt": "2026-12-11T12:15:00+08:00",
     "schemaVersion": 1,
     "sourceSHA": "551b2d79c55be3faf9b84f305de337341d3109cc",
-    "runId": "48684346566",
-    "createdAt": "2026-12-11T08:45:20+08:00"
+    "runId": "48711842829",
+    "createdAt": "2026-12-11T12:15:21+08:00"
   }
 }
