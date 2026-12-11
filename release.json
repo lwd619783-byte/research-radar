@@ -1,21 +1,21 @@
 {
   "schemaVersion": 3,
   "sourceSHA": "551b2d79c55be3faf9b84f305de337341d3109cc",
-  "runId": "48711842829",
-  "fixedClock": "2026-12-11T12:22:30.682430+08:00",
+  "runId": "48761876753",
+  "fixedClock": "2026-12-11T18:19:33.374399+08:00",
   "priceDateRange": [
     "2026-12-10",
     "2026-12-11"
   ],
-  "dataSHA256": "965ee673c7a35d764b18eda13410d752b873352209eec8167c8530bb6cc77e36",
+  "dataSHA256": "909f53d38395688aa55014fc2e5cc4e217adf353e99c84405207ae34744b802a",
   "blockers": [],
-  "historySHA256": "5d4bed1d80402891a51ebc6cea0805056460b4d80a489e8d7c9b93cdb3604b10",
+  "historySHA256": "f643a8e1d0fd2ba7ef30eaf0b5c5066d46e8d761ec672a33b513c6929a89b4d4",
   "files": {
-    "robots.txt": "331ea9090db0c9f6f597bd9840fd5b171830f6e0b3ba1cb24dfa91f0c95aedc1",
-    "index.html": "0c904fe9816448e32b155d58ee6dc47199bcc49911f73d83bbe8814abf8852a4",
-    "version.json": "b40c715b69fe3071281269d250715667718689f693884ab6ed16c8a2bb06d5f0"
+    "index.html": "df82d488356ccf1bc3d475cdc5bde1fa4f7c1b441fd34ab4be57c29089a23256",
+    "version.json": "e6c3cf04f50a3298808492be3314b9605e6658c34c6cf1812056189a4384777e",
+    "robots.txt": "331ea9090db0c9f6f597bd9840fd5b171830f6e0b3ba1cb24dfa91f0c95aedc1"
   },
-  "researchSnapshotSHA256": "e5e8e994ad85404334856cc03fab503931504e7136f7f0a9daa1aef93e23b198",
+  "researchSnapshotSHA256": "0c524487819f59573c29ba057fc2a2c18ee1bc5fe7e50bcb4f7d5ba9438e988b",
   "notion": {
     "source": "notion",
     "requests": {
@@ -54,8 +54,8 @@
         "substituted": 0
       },
       "daily": {
-        "fetched": 63,
-        "used": 63,
+        "fetched": 64,
+        "used": 64,
         "excluded": 0,
         "quarantined": 0,
         "substituted": 0
@@ -69,16 +69,16 @@
       }
     },
     "fallbackTables": [],
-    "warningCount": 1,
+    "warningCount": 0,
     "quarantinedCount": 0
   },
   "scheduleAdmission": {
     "kind": "external_schedule",
-    "slot": "weekday-1215",
-    "plannedAt": "2026-12-11T12:15:00+08:00",
+    "slot": "weekday-1815",
+    "plannedAt": "2026-12-11T18:15:00+08:00",
     "schemaVersion": 1,
     "sourceSHA": "551b2d79c55be3faf9b84f305de337341d3109cc",
-    "runId": "48711842829",
-    "createdAt": "2026-12-11T12:15:21+08:00"
+    "runId": "48761876753",
+    "createdAt": "2026-12-11T18:15:20+08:00"
   }
 }

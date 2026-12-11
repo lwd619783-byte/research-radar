@@ -32740,14 +32740,14 @@
       ]
     },
     {
-      "generatedAt": "2026-12-11T08:51+08:00",
+      "generatedAt": "2026-12-11T12:22+08:00",
       "proof": {
         "state": "success",
-        "productionSHA": "0e319ab4dd1ce690fe040041f3bc5af84e3f7491",
-        "deploymentUrl": "https://vercel.com/lkdmkl/research-radar/3xq7MEFRS7Jhw5AcQTcncUrxztaD",
-        "reportedAt": "2026-12-11T00:51:33Z",
+        "productionSHA": "708621c97b851750a529aa4b05e8af8a006b50d4",
+        "deploymentUrl": "https://vercel.com/lkdmkl/research-radar/95cgNwqQvDQneuqtoPK5nYRaQJ9J",
+        "reportedAt": "2026-12-11T04:22:52Z",
         "sourceSHA": "551b2d79c55be3faf9b84f305de337341d3109cc",
-        "dataSHA256": "404fe50d8fb8449d51425e55fbace6e99b0f3f14a9e42f1eb4a752083841b6bf"
+        "dataSHA256": "965ee673c7a35d764b18eda13410d752b873352209eec8167c8530bb6cc77e36"
       },
       "companies": [
         {
@@ -33082,7 +33082,7 @@
           "date": "2026-12-10",
           "source": "yahoo",
           "basis": "yahoo-adjclose",
-          "r1d": -0.05029,
+          "r1d": -0.04733,
           "financial": {
             "status": null,
             "basis": "single_quarter",
@@ -33982,15 +33982,15 @@
           "sym": "ENR.DE",
           "name": "西门子能源",
           "cur": "EUR",
-          "next": "2026-12-10",
+          "next": "2027-02-11",
           "period": "FY2026Q4初步结果",
           "earnings": {
             "status": "confirmed",
-            "source_url": "https://assets.siemens-energy.com/dam/ac28618d-1e18-40ab-9ab6-b505011782e3/2026-11-17-Shareholder-Letter-Q4-FY2026_EN_Final-pdf_Original%20file.pdf",
+            "source_url": "https://www.omterra.com/global/en/home/investor-relations/financial-calendar-events.html",
             "published_at": "",
             "verified_at": "",
             "timezone": "Europe/Berlin",
-            "time_note": "12/10为FY26年报；下一季FY27Q1为2/11"
+            "time_note": "FY2026 年报已于 2026-12-10 发布；2027-02-11 为 FY2027 Q1。欧洲柏林当地日期。"
           },
           "close": 125.3,
           "date": "2026-12-10",
@@ -34605,7 +34605,7 @@
           "kind": "company",
           "symbol": "688012.SS",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
@@ -34737,7 +34737,7 @@
           "kind": "company",
           "symbol": "0522.HK",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
@@ -34803,7 +34803,7 @@
           "kind": "company",
           "symbol": "688825.SS",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
@@ -34935,7 +34935,7 @@
           "kind": "company",
           "symbol": "002371.SZ",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
@@ -35199,7 +35199,7 @@
           "kind": "company",
           "symbol": "601208.SS",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
@@ -35265,7 +35265,7 @@
           "kind": "company",
           "symbol": "301377.SZ",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
@@ -35331,7 +35331,7 @@
           "kind": "company",
           "symbol": "301200.SZ",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
@@ -35397,7 +35397,7 @@
           "kind": "company",
           "symbol": "2383.TW",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
@@ -35463,7 +35463,7 @@
           "kind": "company",
           "symbol": "002463.SZ",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
@@ -35529,7 +35529,7 @@
           "kind": "company",
           "symbol": "603256.SS",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
@@ -35595,7 +35595,7 @@
           "kind": "company",
           "symbol": "1888.HK",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
@@ -35727,7 +35727,7 @@
           "kind": "company",
           "symbol": "300476.SZ",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
@@ -35793,7 +35793,7 @@
           "kind": "company",
           "symbol": "002916.SZ",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
@@ -35859,7 +35859,7 @@
           "kind": "company",
           "symbol": "600183.SS",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
@@ -35925,7 +35925,7 @@
           "kind": "company",
           "symbol": "000657.SZ",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
@@ -36321,7 +36321,7 @@
           "kind": "company",
           "symbol": "300394.SZ",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
@@ -36387,7 +36387,7 @@
           "kind": "company",
           "symbol": "300502.SZ",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
@@ -36453,7 +36453,7 @@
           "kind": "company",
           "symbol": "688498.SS",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
@@ -36519,7 +36519,7 @@
           "kind": "company",
           "symbol": "300308.SZ",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
@@ -36585,7 +36585,7 @@
           "kind": "company",
           "symbol": "600875.SS",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
@@ -36849,7 +36849,7 @@
           "kind": "company",
           "symbol": "688676.SS",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
@@ -36915,7 +36915,7 @@
           "kind": "company",
           "symbol": "002335.SZ",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
@@ -37113,7 +37113,7 @@
           "kind": "company",
           "symbol": "002028.SZ",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
@@ -37245,7 +37245,7 @@
           "kind": "company",
           "symbol": "002837.SZ",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
@@ -37311,7 +37311,7 @@
           "kind": "company",
           "symbol": "601179.SS",
           "metric": "marketCapUSD",
-          "status": "complete"
+          "status": "partial"
         },
         {
           "kind": "company",
@@ -37347,7 +37347,7 @@
           "kind": "index",
           "symbol": "^HSI",
           "metric": null,
-          "status": "partial"
+          "status": "complete"
         },
         {
           "kind": "index",

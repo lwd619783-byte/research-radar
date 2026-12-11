@@ -2,14 +2,14 @@
   "schemaVersion": 1,
   "state": "current",
   "sourceSHA": "551b2d79c55be3faf9b84f305de337341d3109cc",
-  "runId": "48711842829",
-  "dataSHA256": "965ee673c7a35d764b18eda13410d752b873352209eec8167c8530bb6cc77e36",
-  "generatedAt": "2026-12-11T12:22+08:00",
-  "runUrl": "https://github.com/lwd619783-byte/research-radar/actions/runs/48711842829",
+  "runId": "48761876753",
+  "dataSHA256": "909f53d38395688aa55014fc2e5cc4e217adf353e99c84405207ae34744b802a",
+  "generatedAt": "2026-12-11T18:19+08:00",
+  "runUrl": "https://github.com/lwd619783-byte/research-radar/actions/runs/48761876753",
   "workflowUrl": "https://github.com/lwd619783-byte/research-radar/actions/workflows/radar-production.yml",
   "changes": {
     "mode": "previous_day",
-    "generatedAt": "2026-12-11T12:22+08:00",
+    "generatedAt": "2026-12-11T18:19+08:00",
     "baselineAt": "2026-12-10T18:19+08:00",
     "reports": [],
     "calendar": [
@@ -28,89 +28,29 @@
         "status": "confirmed"
       }
     ],
-    "restored": [
-      {
-        "kind": "company",
-        "symbol": "ENR.DE",
-        "metric": "marketCapUSD",
-        "status": "complete"
-      },
-      {
-        "kind": "company",
-        "symbol": "SU.PA",
-        "metric": "marketCapUSD",
-        "status": "complete"
-      }
-    ],
-    "lost": [
-      {
-        "kind": "company",
-        "symbol": "ENR.DE",
-        "metric": "r5",
-        "status": "missing"
-      },
-      {
-        "kind": "company",
-        "symbol": "ENR.DE",
-        "metric": "r20",
-        "status": "missing"
-      },
-      {
-        "kind": "company",
-        "symbol": "ENR.DE",
-        "metric": "r60",
-        "status": "missing"
-      },
-      {
-        "kind": "company",
-        "symbol": "ENR.DE",
-        "metric": "ytd",
-        "status": "missing"
-      },
-      {
-        "kind": "company",
-        "symbol": "ENR.DE",
-        "metric": "high52",
-        "status": "missing"
-      },
-      {
-        "kind": "company",
-        "symbol": "SU.PA",
-        "metric": "r5",
-        "status": "missing"
-      },
-      {
-        "kind": "company",
-        "symbol": "SU.PA",
-        "metric": "r20",
-        "status": "missing"
-      },
-      {
-        "kind": "company",
-        "symbol": "SU.PA",
-        "metric": "r60",
-        "status": "missing"
-      },
-      {
-        "kind": "company",
-        "symbol": "SU.PA",
-        "metric": "ytd",
-        "status": "missing"
-      },
-      {
-        "kind": "company",
-        "symbol": "SU.PA",
-        "metric": "high52",
-        "status": "missing"
-      },
-      {
-        "kind": "index",
-        "symbol": "000001.SS",
-        "metric": null,
-        "status": "partial"
-      }
-    ],
+    "restored": [],
+    "lost": [],
     "prices": [
+      {
+        "id": "EMC",
+        "name": "台光电子",
+        "beforeDate": "2026-12-10",
+        "afterDate": "2026-12-11",
+        "before": 3970,
+        "after": 3590,
+        "currency": "TWD",
+        "change": -0.09572
+      },
+      {
+        "id": "SKH",
+        "name": "SK海力士",
+        "beforeDate": "2026-12-10",
+        "afterDate": "2026-12-11",
+        "before": 1268000,
+        "after": 1165000,
+        "currency": "KRW",
+        "change": -0.08123
+      },
       {
         "id": "VRT",
         "name": "维谛 Vertiv",
@@ -130,6 +70,26 @@
         "after": 691.8,
         "currency": "USD",
         "change": -0.06707
+      },
+      {
+        "id": "AMEC",
+        "name": "中微公司",
+        "beforeDate": "2026-12-10",
+        "afterDate": "2026-12-11",
+        "before": 278.1,
+        "after": 261.7,
+        "currency": "CNY",
+        "change": -0.05904
+      },
+      {
+        "id": "NAURA",
+        "name": "北方华创",
+        "beforeDate": "2026-12-10",
+        "afterDate": "2026-12-11",
+        "before": 553.5,
+        "after": 522.0,
+        "currency": "CNY",
+        "change": -0.05691
       },
       {
         "id": "MRVL",
@@ -152,6 +112,16 @@
         "change": -0.05459
       },
       {
+        "id": "DZSK",
+        "name": "大族数控",
+        "beforeDate": "2026-12-10",
+        "afterDate": "2026-12-11",
+        "before": 141.2,
+        "after": 133.8,
+        "currency": "CNY",
+        "change": -0.0531
+      },
+      {
         "id": "LITE",
         "name": "Lumentum",
         "beforeDate": "2026-12-09",
@@ -172,6 +142,16 @@
         "change": -0.04941
       },
       {
+        "id": "DTGK",
+        "name": "鼎泰高科",
+        "beforeDate": "2026-12-10",
+        "afterDate": "2026-12-11",
+        "before": 179.1,
+        "after": 170.5,
+        "currency": "CNY",
+        "change": -0.04829
+      },
+      {
         "id": "ASML",
         "name": "阿斯麦 ASML",
         "beforeDate": "2026-12-09",
@@ -180,6 +160,16 @@
         "after": 1247,
         "currency": "USD",
         "change": -0.04753
+      },
+      {
+        "id": "CXMT",
+        "name": "长鑫科技",
+        "beforeDate": "2026-12-10",
+        "afterDate": "2026-12-11",
+        "before": 41.75,
+        "after": 39.77,
+        "currency": "CNY",
+        "change": -0.04743
       },
       {
         "id": "TSM",
@@ -202,6 +192,36 @@
         "change": -0.03966
       },
       {
+        "id": "NTB",
+        "name": "日东纺 Nittobo",
+        "beforeDate": "2026-12-10",
+        "afterDate": "2026-12-11",
+        "before": 2450,
+        "after": 2358,
+        "currency": "JPY",
+        "change": -0.03776
+      },
+      {
+        "id": "YJKJ",
+        "name": "源杰科技",
+        "beforeDate": "2026-12-10",
+        "afterDate": "2026-12-11",
+        "before": 757.8,
+        "after": 730.0,
+        "currency": "CNY",
+        "change": -0.0367
+      },
+      {
+        "id": "HHKJ",
+        "name": "宏和科技",
+        "beforeDate": "2026-12-10",
+        "afterDate": "2026-12-11",
+        "before": 75.49,
+        "after": 72.8,
+        "currency": "CNY",
+        "change": -0.03563
+      },
+      {
         "id": "ANET",
         "name": "Arista",
         "beforeDate": "2026-12-09",
@@ -210,6 +230,86 @@
         "after": 188.1,
         "currency": "USD",
         "change": -0.03554
+      },
+      {
+        "id": "KBL",
+        "name": "建滔积层板",
+        "beforeDate": "2026-12-10",
+        "afterDate": "2026-12-11",
+        "before": 23.56,
+        "after": 22.46,
+        "currency": "HKD",
+        "change": -0.03522
+      },
+      {
+        "id": "YWK",
+        "name": "英维克",
+        "beforeDate": "2026-12-10",
+        "afterDate": "2026-12-11",
+        "before": 36.04,
+        "after": 34.78,
+        "currency": "CNY",
+        "change": -0.03496
+      },
+      {
+        "id": "SYDQ",
+        "name": "思源电气",
+        "beforeDate": "2026-12-10",
+        "afterDate": "2026-12-11",
+        "before": 103.2,
+        "after": 99.55,
+        "currency": "CNY",
+        "change": -0.0349
+      },
+      {
+        "id": "ZWGX",
+        "name": "中钨高新",
+        "beforeDate": "2026-12-10",
+        "afterDate": "2026-12-11",
+        "before": 37.14,
+        "after": 36.07,
+        "currency": "CNY",
+        "change": -0.02881
+      },
+      {
+        "id": "TFTX",
+        "name": "天孚通信",
+        "beforeDate": "2026-12-10",
+        "afterDate": "2026-12-11",
+        "before": 138.6,
+        "after": 134.7,
+        "currency": "CNY",
+        "change": -0.028
+      },
+      {
+        "id": "ENR",
+        "name": "西门子能源",
+        "beforeDate": "2026-12-09",
+        "afterDate": "2026-12-10",
+        "before": 128.7,
+        "after": 125.3,
+        "currency": "EUR",
+        "change": -0.02611
+      },
+      {
+        "id": "SHKJ",
+        "name": "胜宏科技",
+        "beforeDate": "2026-12-10",
+        "afterDate": "2026-12-11",
+        "before": 130.4,
+        "after": 127.5,
+        "currency": "CNY",
+        "change": -0.02186
+      },
+      {
+        "id": "SNDL",
+        "name": "深南电路",
+        "beforeDate": "2026-12-10",
+        "afterDate": "2026-12-11",
+        "before": 226.3,
+        "after": 221.6,
+        "currency": "CNY",
+        "change": -0.02077
       },
       {
         "id": "AVGO",
@@ -222,6 +322,76 @@
         "change": 0.01988
       },
       {
+        "id": "SYST",
+        "name": "生益科技",
+        "beforeDate": "2026-12-10",
+        "afterDate": "2026-12-11",
+        "before": 65.45,
+        "after": 64.17,
+        "currency": "CNY",
+        "change": -0.01956
+      },
+      {
+        "id": "XYS",
+        "name": "新易盛",
+        "beforeDate": "2026-12-10",
+        "afterDate": "2026-12-11",
+        "before": 183.5,
+        "after": 180.0,
+        "currency": "CNY",
+        "change": -0.01923
+      },
+      {
+        "id": "HDGF",
+        "name": "沪电股份",
+        "beforeDate": "2026-12-10",
+        "afterDate": "2026-12-11",
+        "before": 79.51,
+        "after": 78.0,
+        "currency": "CNY",
+        "change": -0.01899
+      },
+      {
+        "id": "JPKJ",
+        "name": "金盘科技",
+        "beforeDate": "2026-12-10",
+        "afterDate": "2026-12-11",
+        "before": 49.78,
+        "after": 49.04,
+        "currency": "CNY",
+        "change": -0.01487
+      },
+      {
+        "id": "DCKJ",
+        "name": "东材科技",
+        "beforeDate": "2026-12-10",
+        "afterDate": "2026-12-11",
+        "before": 29.55,
+        "after": 29.2,
+        "currency": "CNY",
+        "change": -0.01184
+      },
+      {
+        "id": "ASMPT",
+        "name": "ASMPT",
+        "beforeDate": "2026-12-10",
+        "afterDate": "2026-12-11",
+        "before": 86.2,
+        "after": 85.25,
+        "currency": "HKD",
+        "change": -0.01102
+      },
+      {
+        "id": "KHSJ",
+        "name": "科华数据",
+        "beforeDate": "2026-12-10",
+        "afterDate": "2026-12-11",
+        "before": 24.3,
+        "after": 24.07,
+        "currency": "CNY",
+        "change": -0.00947
+      },
+      {
         "id": "MOD",
         "name": "Modine",
         "beforeDate": "2026-12-09",
@@ -232,6 +402,16 @@
         "change": 0.00797
       },
       {
+        "id": "ZJXC",
+        "name": "中际旭创",
+        "beforeDate": "2026-12-10",
+        "afterDate": "2026-12-11",
+        "before": 413.5,
+        "after": 416.8,
+        "currency": "CNY",
+        "change": 0.00774
+      },
+      {
         "id": "COHR",
         "name": "Coherent",
         "beforeDate": "2026-12-09",
@@ -240,6 +420,36 @@
         "after": 239.2,
         "currency": "USD",
         "change": -0.00652
+      },
+      {
+        "id": "SU",
+        "name": "施耐德电气",
+        "beforeDate": "2026-12-09",
+        "afterDate": "2026-12-10",
+        "before": 229.9,
+        "after": 228.6,
+        "currency": "EUR",
+        "change": -0.00587
+      },
+      {
+        "id": "ZGXD",
+        "name": "中国西电",
+        "beforeDate": "2026-12-10",
+        "afterDate": "2026-12-11",
+        "before": 10.45,
+        "after": 10.5,
+        "currency": "CNY",
+        "change": 0.00478
+      },
+      {
+        "id": "DFDQ",
+        "name": "东方电气",
+        "beforeDate": "2026-12-10",
+        "afterDate": "2026-12-11",
+        "before": 20.52,
+        "after": 20.52,
+        "currency": "CNY",
+        "change": 0.0
       }
     ],
     "scores": [],
@@ -249,8 +459,8 @@
       "confirmed": [],
       "scores": []
     },
-    "excludedPrices": 2,
-    "sameDatePrices": 27,
+    "excludedPrices": 0,
+    "sameDatePrices": 0,
     "pendingResearch": 26,
     "baselineProof": {
       "state": "success",
@@ -268,7 +478,7 @@
       "15 10 * * 1-5",
       "50 22 * * 0"
     ],
-    "nextRunAt": "2026-12-11T18:15:00+08:00",
+    "nextRunAt": "2026-12-14T06:50:00+08:00",
     "lateAfterMinutes": 60
   }
 }
